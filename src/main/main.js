@@ -13,6 +13,7 @@ const maj = require('./updater');
 
 const ROOT = path.join(__dirname, '..');           // src/
 const UI = path.join(ROOT, 'renderer');
+const AIDE = path.join(ROOT, 'aide');
 const SHARED = path.join(ROOT, 'shared');
 
 /* ---------- Dossier de données : à côté de l'exécutable portable, sinon profil utilisateur ---------- */
@@ -91,6 +92,12 @@ function registerProtocol() {
       if (rel === 'logo_cea.png') { const f = path.join(DATA_DIR, 'logo.png'); return fs.existsSync(f) ? net.fetch(pathToFileURL(f).toString()) : new Response(null, { status: 204 }); }
       const f = path.join(UI, 'embed', rel);
       if (!inside(path.join(UI, 'embed'), f) || !fs.existsSync(f)) return new Response('Introuvable', { status: 404 });
+      return net.fetch(pathToFileURL(f).toString());
+    }
+    if (u.host === 'aide') {
+      // pages de l'aide (affichage intégré quand le fichier .chm ne peut pas être ouvert) : HTML et CSS uniquement
+      const base = path.join(AIDE, 'pages'), f = path.join(base, rel || 'index.html');
+      if (!inside(base, f) || !/\.(html|css)$/.test(f) || !fs.existsSync(f)) return new Response('Introuvable', { status: 404 });
       return net.fetch(pathToFileURL(f).toString());
     }
     if (u.host === 'ui') {
@@ -286,6 +293,23 @@ h('file:list', async (dir) => {
   }
   await walk(dir, 0);
   return out.sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+});
+/* Aide : le fichier .chm est dans app.asar (mis à jour avec l'application) ; il est recopié dans le dossier des données
+   pour que le visualiseur d'aide de Windows (hh.exe) puisse le lire, puis ouvert à la page de l'écran en cours. */
+h('aide:ouvrir', (page) => {
+  page = /^[a-z0-9_-]{1,40}$/.test(String(page || '')) ? page : 'index';
+  const src = path.join(AIDE, 'SPRE_Terrain_aide.chm');
+  const hh = path.join(process.env.SystemRoot || 'C:\\Windows', 'hh.exe');
+  if (process.platform !== 'win32' || !fs.existsSync(src) || !fs.existsSync(hh)) return { chm: false };
+  const dir = path.join(DATA_DIR, 'aide'), dest = path.join(dir, 'SPRE_Terrain_aide.chm');
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const buf = fs.readFileSync(src);
+    // écrit (et non copié) : pas de marque « fichier venant d'Internet » qui bloquerait l'affichage des pages
+    if (!fs.existsSync(dest) || !fs.readFileSync(dest).equals(buf)) fs.writeFileSync(dest, buf);
+  } catch (e) { if (!fs.existsSync(dest)) { log('Aide : copie impossible (' + e.message + ')'); return { chm: false }; } }   // aide déjà ouverte : fichier verrouillé
+  require('child_process').spawn(hh, [`ms-its:${dest}::/${page}.html`], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
+  return { chm: true };
 });
 h('shell:open', (p) => {
   // uniquement : dossiers / fichiers de plans, dossier des données, fichiers produits par l'application ; jamais un programme

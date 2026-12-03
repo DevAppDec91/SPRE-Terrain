@@ -17,13 +17,14 @@ App.route('home', {
       <div class="tiles big">
         ${T('suivi', '📈', 'Suivi des émissaires', 'Relevés de prélèvement, volumes, débits, conformité (F7-SPRE-DIR-PR-006)', '--c1', nb.emis + ' émissaire(s)')}
         ${T('planning', '🗓️', 'Planning des prélèvements', 'Calendrier F12 : dates de collecte, envoi vers les fiches de suivi', '--c3', plan.length ? (plan[0].donnees.collectes || []).length + ' collecte(s)' : '')}
+        ${T('plans', '🗺️', 'Plans', 'Plans des installations : PDF, images, plans SVG multicalques', '--c5', Ref.inst.filter(i => i.rep_plans).length + ' installation(s)')}
         ${T('requalifs', '🧪', 'Requalification barboteurs', 'MARC 7000 (H3) / HAG 7000 (C14) · F11-SPRE-DIR-PR-006', '--c2', req.length + ' fiche(s)')}
         ${T('ambiance', '🌫️', "Contrôle d'ambiance", 'Import de fichier Excel (module prévu)', '--c6', 'À venir')}
         ${T('reflexe', '⚡', 'Fiches réflexes', 'Import des fiches (module prévu)', '--c6', 'À venir')}
       </div>
       <h2 class="sec">Radioprotection</h2>
       <div class="tiles">
-        ${T('zonage', '🗺️', 'Zonage RP des installations', 'Tableau de zonage, import Excel, zone calculée', '--c5', zon.length + ' ligne(s)')}
+        ${T('zonage', '🧭', 'Zonage RP des installations', 'Tableau de zonage, import Excel, zone calculée', '--c5', zon.length + ' ligne(s)')}
         ${T('strategie', '🎯', 'Stratégie de mesure / MIARO', 'SD, LD, temps de comptage, BDF limite · rendements MIARO', '--c4', '')}
         ${T('outils', '☢️', 'Outils radioprotection', 'Nucléides · décroissance · débit de dose · dose labo · act. surfacique · gamma', '--c3', '6 outils')}
       </div>
@@ -38,11 +39,13 @@ App.route('home', {
       <div class="tiles">
         ${T('config', '⚙️', 'Configuration', 'Installations, émissaires, balises, surveillances, base réseau, WiFi, clavier', '--c6', '')}
         ${T('config', '⬆️', 'Mise à jour', App.majDispo ? 'Version ' + App.majDispo + ' disponible : installer' : 'Version installée : ' + App.version, App.majDispo ? '--c1' : '--c6', App.majDispo ? 'Nouvelle version' : '', { tab: 'maj' })}
+        ${T('aide', '❓', 'Aide', "Mode d'emploi de l'application (touche F1 ou bouton ? sur chaque écran)", '--c6', '')}
         ${T('config', '🔄', 'Synchronisation', d.lastSync ? 'Dernière : ' + UI.dateTime(d.lastSync) : 'Jamais synchronisée', '--c6', d.mode === 'reseau' ? 'Réseau' : 'Local', { tab: 'base' })}
       </div></div>`;
     v.onclick = e => {
       const t = e.target.closest('[data-go]'); if (!t) return;
       e.preventDefault();
+      if (t.dataset.go === 'aide') return App.aide('index');
       App.go(t.dataset.go, t.dataset.p ? JSON.parse(t.dataset.p) : {});
     };
   }

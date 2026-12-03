@@ -240,5 +240,16 @@ Il existe 1 interface sur le système :
   const { localisationRequise } = require('../src/main/wifi');
   ok(localisationRequise("Les commandes de l'environnement réseau ont besoin de l'autorisation d'accéder à la localisation pour obtenir les informations WLAN.") && localisationRequise('Network shell commands need location permission to access WLAN information.') && !localisationRequise('SSID 1 : einstein'), 'netsh : refus lié à la localisation (Windows 11 24H2) détecté');
   ok(parseProfiles('Profils utilisateurs\n    Profil Tous les utilisateurs : einstein\n    All User Profile : maison\n').join() === 'einstein,maison', 'netsh profils');
+  // ---- aide : sommaire complet, liens internes valides, pages de l'aide contextuelle existantes
+  {
+    const aide = require('../tools/build_aide');
+    const e = aide.verifier();
+    ok(!e.length, 'aide : sommaire et liens cohérents' + (e.length ? ' — ' + e.join(' ; ') : ''));
+    const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'js', 'app.js'), 'utf8');
+    const bloc = app.slice(app.indexOf('pageAide()'), app.indexOf('async aide('));
+    const cites = [...bloc.matchAll(/'([a-z]+)'/g)].map(m => m[1]).filter(x => !['home', 'config', 'base', 'wifi', 'maj', 'histo', 'suivi', 'planning', 'plans', 'requalifs', 'zonage', 'strategie', 'outils', 'agents', 'installations', 'groupes', 'types'].includes(x) || fs.existsSync(path.join(__dirname, '..', 'src', 'aide', 'pages', x + '.html')));
+    const manquantes = cites.filter(x => !fs.existsSync(path.join(__dirname, '..', 'src', 'aide', 'pages', x + '.html')));
+    ok(cites.length >= 10 && !manquantes.length, 'aide contextuelle : toutes les pages visées existent' + (manquantes.length ? ' — ' + manquantes.join(', ') : ''));
+  }
   console.log(`✓ ${n} vérifications réussies`);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta name="keywords" content="synchronisation;réseau;local;base;hors ligne;conflit;horloge;sauvegarde;verrou">
+<title>Synchronisation réseau / local</title><link rel="stylesheet" href="aide.css"></head>
+<body>
+<h1>Synchronisation réseau / local</h1>
+<p>La tablette travaille toujours sur sa <b>base locale</b> : l'application reste utilisable sans réseau.</p>
+<ul>
+<li><b>Mode réseau</b> (pastille verte) : chaque modification est envoyée dans les 2 secondes ; celles des autres tablettes sont récupérées régulièrement (60 s par défaut).</li>
+<li><b>Mode local</b> (pastille rouge) : la tablette bascule seule quand la base réseau n'est plus accessible ; les modifications restent « en attente ».</li>
+<li><b>Retour du réseau</b> : la synchronisation repart automatiquement, aussi dès que le WiFi <code>einstein</code> revient.</li>
+</ul>
+<h2>Conflits</h2>
+<p>Si deux tablettes ont modifié la même ligne hors réseau, la modification la plus récente l'emporte ; l'autre version est conservée dans l'<a href="tracabilite.html">historique</a> et un message signale le conflit.</p>
+<h2>Horloge</h2>
+<p>Les modifications sont datées par une horloge qui tient compte des autres tablettes. Un écart de plus de 5 minutes entre l'heure de la tablette et celle du serveur est signalé dans Configuration &gt; Base de données : régler alors l'heure de Windows.</p>
+<h2>Sauvegardes</h2>
+<p>Une copie quotidienne de la base réseau est faite dans le dossier <code>sauvegardes</code> à côté du fichier (30 jours conservés).</p>
+<p class="voir">Voir aussi : <a href="wifi.html">WiFi</a> · <a href="depannage.html">Dépannage</a></p>
+</body></html>

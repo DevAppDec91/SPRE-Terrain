@@ -5,6 +5,24 @@ const App = {
 
   route(name, def) { this.routes[name] = def; },
 
+  /* Aide contextuelle : page du fichier d'aide correspondant à l'écran affiché */
+  pageAide() {
+    const c = this.cur || { name: 'home', params: {} }, t = (c.params || {}).tab;
+    const P = { home: 'accueil', suivi: 'suivi', planning: 'planning', plans: 'plans', requalifs: 'requalif', zonage: 'zonage', strategie: 'strategie', outils: 'outils',
+      agents: 'referentiel', installations: 'referentiel', groupes: 'referentiel', types: 'referentiel' };
+    if (c.name === 'config') return { base: 'synchro', wifi: 'wifi', maj: 'maj', histo: 'tracabilite' }[t] || 'configuration';
+    return P[c.name] || 'index';
+  },
+  async aide(page) {
+    page = page || this.pageAide();
+    let r = { chm: false };
+    try { r = await api.aide(page); } catch (e) {}
+    if (r.chm) return;
+    // hors Windows ou fichier .chm absent : mêmes pages affichées dans l'application
+    const m = UI.modal({ title: 'Aide de SPRE Terrain', wide: true, body: `<iframe src="app://aide/${page}.html" style="width:100%;height:72vh;border:0;background:#fff"></iframe>`,
+      buttons: [{ label: 'Sommaire', onClick: () => { m.el.querySelector('iframe').src = 'app://aide/index.html'; return false; } }, '|', { label: 'Fermer', cls: 'pri' }] });
+  },
+
   async start() {
     const s = await api.status();
     this.config = s.config; this.status.db = s.db; this.status.wifi = s.wifi; this.version = s.version; this.dataDir = s.dataDir;
@@ -20,6 +38,8 @@ const App = {
         : "Quitter l'application ?";
       if (await UI.confirm(msg, { ok: 'Quitter', title: 'Quitter SPRE Terrain' })) api.quit();
     };
+    $('#b-aide').onclick = () => this.aide();
+    document.addEventListener('keydown', e => { if (e.key === 'F1') { e.preventDefault(); this.aide(); } });
     $('#st-wifi').onclick = () => this.go('config', { tab: 'wifi' });
     $('#st-db').onclick = () => this.go('config', { tab: 'base' });
     $('#op-sel').onchange = async e => {

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta name="keywords" content="planning;F12;calendrier;collecte;période;envoi">
+<title>Planning des prélèvements (F12)</title><link rel="stylesheet" href="aide.css"></head>
+<body>
+<h1>Planning des prélèvements (F12)</h1>
+<p>Le module importe le calendrier <b>F12-SPRE-DIR-PR-006</b> (surveillance des émissaires) et l'envoie dans les fiches de suivi.</p>
+<h2>Importer le calendrier</h2>
+<ol>
+<li>Accueil &gt; <span class="b">Planning des prélèvements</span> &gt; <span class="b">Importer le calendrier F12 (Excel)</span>.</li>
+<li>Choisir le classeur. Seules la <b>date</b> et la colonne <b>collecte</b> sont lues : « 1.II » le 07/01 donne une ligne au 07/01 pour la période « 01II ».</li>
+</ol>
+<p>Les colonnes « LARP → Inst » et « Inst → SCRE », les durées « (7j) » et les mentions annexes des libellés sont ignorées.</p>
+<h2>Envoyer vers les fiches de suivi</h2>
+<ol>
+<li>Cocher les fiches à alimenter (<span class="b">Tout / rien</span> pour tout cocher).</li>
+<li><span class="b">Envoyer vers les fiches de suivi</span> : les lignes date + période sont créées ; les périodes existantes sont corrigées. On peut aussi retirer les lignes planifiées sans relevé d'un ancien planning.</li>
+</ol>
+<p>Le planning se consulte par mois et s'exporte en Excel ou en PDF. <span class="b">Supprimer ce planning</span> n'efface pas les lignes déjà envoyées.</p>
+<p class="voir">Voir aussi : <a href="suivi.html">Fiches de suivi</a></p>
+</body></html>

@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta name="keywords" content="mise à jour;version;GitHub;dossier réseau;zip;signature;restauration">
+<title>Mise à jour de l'application</title><link rel="stylesheet" href="aide.css"></head>
+<body>
+<h1>Mise à jour de l'application</h1>
+<h2>Depuis l'application</h2>
+<ol>
+<li>Configuration &gt; <span class="b">Mise à jour</span> (ou la tuile Mise à jour de l'accueil, qui signale une nouvelle version).</li>
+<li>Choisir la source : <span class="b">GitHub (Internet)</span> ou <span class="b">Dossier réseau</span> contenant les fichiers <code>SPRE_Terrain-x.y.z-mise-a-jour.zip</code>.</li>
+<li><span class="b">Rechercher une mise à jour</span>, puis <span class="b">Télécharger et vérifier</span> : l'empreinte et la <b>signature numérique</b> sont contrôlées ; une version non signée est refusée.</li>
+<li><span class="b">Installer et redémarrer</span> : l'application envoie les modifications en attente, se ferme, remplace son code et redémarre.</li>
+</ol>
+<p>Si la nouvelle version ne démarre pas correctement dans les 2 minutes, l'ancienne est <b>rétablie automatiquement</b>. <span class="b">Installer depuis un fichier zip…</span> permet aussi d'installer un zip copié sur la tablette.</p>
+<div class="info">Vos données, le raccourci et l'exclusion antivirus ne changent pas : seul le fichier <code>resources\app.asar</code> est remplacé.</div>
+<h2>À la main</h2>
+<p>Quitter l'application, copier <code>SPRE_Terrain\resources\app.asar</code> du zip de mise à jour dans le dossier <code>resources</code> de l'installation en remplaçant le fichier, puis relancer.</p>
+<p class="voir">Voir aussi : <a href="depannage.html">Dépannage</a></p>
+</body></html>

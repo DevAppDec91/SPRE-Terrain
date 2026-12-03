@@ -166,6 +166,16 @@ const errors = [];
     console.log('installation (hors Windows) :', await win.$eval('.modal .mb', e => e.innerText.trim())); await win.click('.modal .btn.pri');
   }
   await win.click('#st-wifi'); await win.waitForTimeout(500); await shot('24_wifi');
+  // tuile Plans de l'accueil : liste des installations avec plans, puis fichiers de l'installation
+  await win.click('#b-home'); await win.click('[data-go=plans]'); await win.waitForSelector('#pl-tiles .tile'); await shot('25_plans_installations');
+  await win.fill('#pl-q', 'zzz'); if (await win.$eval('#pl-tiles', e => [...e.querySelectorAll('.tile')].some(t => t.style.display !== 'none'))) throw new Error('filtre des plans inopérant');
+  await win.fill('#pl-q', ''); await win.click('#pl-tiles .tile'); await win.waitForSelector('.tile >> text=plan_inkscape.svg'); await shot('26_plans_fichiers');
+  // aide contextuelle (F1) : hors Windows, pages affichées dans l'application
+  await win.keyboard.press('F1'); await win.waitForSelector('.modal iframe'); await win.waitForTimeout(800);
+  const fa = win.frames().find(f => f.url().startsWith('app://aide/'));
+  const h1 = fa && await fa.$eval('h1', e => e.textContent); console.log('aide contextuelle :', fa && fa.url(), '·', h1);
+  if (!fa || !/Plans/.test(h1)) throw new Error('aide contextuelle des plans non affichée');
+  await shot('27_aide'); await win.click('.modal .btn.pri');
   const st = await win.evaluate(() => api.status());
   console.log('état base :', JSON.stringify(st.db));
   console.log('fichier réseau :', fs.existsSync(path.join(NET, 'spre_terrain.sqlite')), 'PDF :', fs.readdirSync(OUT).filter(f => f.endsWith('.pdf')));

@@ -9,7 +9,7 @@ contextBridge.exposeInMainWorld('api', {
   wifiScan: inv('wifi:scan'), wifiConnect: inv('wifi:connect'), wifiTick: inv('wifi:tick'),
   openFile: inv('dialog:openFile'), openDir: inv('dialog:openDir'), saveFileDialog: inv('dialog:saveFile'),
   readExcel: inv('excel:read'), writeExcel: inv('excel:write'), readJson: inv('json:read'),
-  listFiles: inv('file:list'), openPath: inv('shell:open'),
+  listFiles: inv('file:list'), openPath: inv('shell:open'), aide: inv('aide:ouvrir'),
   savePdf: inv('pdf:save'), print: inv('print'),
   exportDb: inv('db:exportCopy'), importDb: inv('db:importMerge'), setLogo: inv('logo:set'),
   quit: inv('app:quit'), pret: inv('app:pret'), historique: inv('db:historique'), pinDefinir: inv('pin:definir'), pinRetirer: inv('pin:retirer'), pinVerifier: inv('pin:verifier'), wifiLocalisation: inv('wifi:localisation'), majEtat: inv('maj:etat'), majCheck: inv('maj:check'), majTelecharger: inv('maj:telecharger'), majFichier: inv('maj:fichier'), majInstaller: inv('maj:installer'), majRetour: inv('maj:retour'), saveModele: inv('modele:save'), createShortcut: inv('app:shortcut'), openDataDir: inv('app:openDataDir'),
