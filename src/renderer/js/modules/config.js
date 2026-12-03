@@ -71,7 +71,7 @@ function cfgBase(pane, cfg) {
 function cfgWifi(pane, cfg) {
   pane.innerHTML = `
     <div class="card"><h3>Réseau WiFi</h3>
-      <div class="form"><div class="fld"><label for="w-ssid">Réseau cible (SSID)</label><input id="w-ssid" type="text" value="${esc(cfg.wifiSsid || 'einstein')}"></div>
+      <div class="form"><div class="fld"><label for="w-ssid">Réseau cible (SSID)</label><input id="w-ssid" type="text" value="${esc(cfg.wifiSsid || 'maxwell-ng')}"></div>
       <div class="fld"><span class="lbl">&nbsp;</span><label class="chk"><input type="checkbox" id="w-auto" ${cfg.wifiAuto ? 'checked' : ''}> Reconnexion automatique en cas de perte</label></div></div>
       <p class="small muted">La connexion utilise le profil WiFi enregistré dans Windows pour ce réseau (à créer une fois, avec le mot de passe ou le certificat fourni par l'informatique). L'état est vérifié toutes les 15 s ; si le réseau cible est visible et la tablette déconnectée, une reconnexion est lancée.</p>
       <div class="bar"><span class="sp"></span><button class="btn pri" id="w-save">Enregistrer</button></div></div>
@@ -93,9 +93,9 @@ function cfgWifi(pane, cfg) {
     $$('[data-ssid]', pane).forEach(b => b.onclick = () => { $('#w-ssid', pane).value = b.dataset.ssid; });
   };
   App._cfgPaint = paint; paint();
-  $('#w-save', pane).onclick = async () => { App.config = await api.setConfig({ wifiSsid: $('#w-ssid', pane).value.trim() || 'einstein', wifiAuto: $('#w-auto', pane).checked }); UI.toast('WiFi enregistré.', 'ok'); };
+  $('#w-save', pane).onclick = async () => { App.config = await api.setConfig({ wifiSsid: $('#w-ssid', pane).value.trim() || 'maxwell-ng', wifiAuto: $('#w-auto', pane).checked }); UI.toast('WiFi enregistré.', 'ok'); };
   $('#w-scan', pane).onclick = async () => { await api.wifiScan(); };
-  $('#w-conn', pane).onclick = async () => { UI.toast('Connexion en cours…'); await api.wifiConnect($('#w-ssid', pane).value.trim() || 'einstein'); };
+  $('#w-conn', pane).onclick = async () => { UI.toast('Connexion en cours…'); await api.wifiConnect($('#w-ssid', pane).value.trim() || 'maxwell-ng'); };
   api.wifiScan();
 }
 

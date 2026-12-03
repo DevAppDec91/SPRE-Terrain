@@ -239,6 +239,7 @@ Il existe 1 interface sur le système :
   ok(parseNetworks('SSID 1 : einstein\n    Type de réseau : Infrastructure\nSSID 2 : invites\n').join() === 'einstein,invites', 'netsh réseaux');
   const { localisationRequise } = require('../src/main/wifi');
   ok(localisationRequise("Les commandes de l'environnement réseau ont besoin de l'autorisation d'accéder à la localisation pour obtenir les informations WLAN.") && localisationRequise('Network shell commands need location permission to access WLAN information.') && !localisationRequise('SSID 1 : einstein'), 'netsh : refus lié à la localisation (Windows 11 24H2) détecté');
+  { const W = require('../src/main/wifi'); const w = new W.Wifi({}); ok(W.SSID_DEFAUT === 'maxwell-ng' && w.target === 'maxwell-ng', 'WiFi : réseau cible par défaut maxwell-ng'); }
   ok(parseProfiles('Profils utilisateurs\n    Profil Tous les utilisateurs : einstein\n    All User Profile : maison\n').join() === 'einstein,maison', 'netsh profils');
   // ---- aide : sommaire complet, liens internes valides, pages de l'aide contextuelle existantes
   {

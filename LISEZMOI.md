@@ -1,4 +1,4 @@
-# SPRE Terrain 1.7.0
+# SPRE Terrain 1.8.0
 
 Application Electron portable pour tablette tactile Windows : suivi des émissaires, requalification des barboteurs, zonage RP, stratégie de mesure / MIARO, outils de radioprotection.
 
@@ -11,7 +11,7 @@ SPRE Terrain est compilé et publié comme Mes Tâches : par GitHub Actions sur 
 3. Lancez `SPRE_Terrain\SPRE_Terrain.exe`, puis Configuration → Poste & journal → **Créer un raccourci sur le Bureau**.
 4. Le dossier `SPRE_Terrain_donnees` est créé à côté de `SPRE_Terrain.exe`. Il contient config.json, la base locale, le journal et le logo.
 5. Dans **Configuration → Base de données**, saisissez le chemin du fichier de la base réseau, par exemple `\\serveur\partage\SPRE\spre_terrain.sqlite`. Faites « Tester l'emplacement » puis « Enregistrer ».
-6. Dans **Configuration → WiFi**, le réseau cible est `einstein`. Son profil doit exister dans Windows : on le crée une fois en se connectant à la main.
+6. Dans **Configuration → WiFi**, le réseau cible est `maxwell-ng` (modifiable ; les tablettes encore réglées sur l'ancien réseau `einstein` passent automatiquement à `maxwell-ng` à la mise à jour 1.8.0). Son profil doit exister dans Windows : on le crée une fois en se connectant à la main.
 
 **Si un antivirus bloque quand même le programme** (Norton « Unproven », SmartScreen) : excluez le dossier **avant** d'y enregistrer et décompresser le zip (Norton → Paramètres → Antivirus → Analyses et risques → Exclusions / Faibles risques → « Éléments à exclure de la détection Auto-Protect, … SONAR et Download Intelligence » → Ajouter des dossiers). Si le fichier est déjà en quarantaine : Sécurité → Historique → Quarantaine → *Restaurer et exclure ce fichier*. SmartScreen : *Informations complémentaires* → *Exécuter quand même*.
 
@@ -66,7 +66,7 @@ Electron est figé (45.6.0) parce que la mise à jour intégrée ne remplace que
 - Toutes les 10 s, l'application vérifie que l'emplacement réseau est accessible :
   - **Mode réseau** (pastille verte) : chaque modification est envoyée dans les 2 s. Les modifications des autres tablettes sont récupérées selon l'intervalle réglé (60 s par défaut).
   - **Mode local** (pastille rouge) : bascule automatique quand le réseau est perdu. Les modifications restent « en attente ».
-  - **Reconnexion** : la synchronisation est lancée automatiquement, et aussi dès que le WiFi `einstein` revient.
+  - **Reconnexion** : la synchronisation est lancée automatiquement, et aussi dès que le WiFi `maxwell-ng` revient.
 - La fusion se fait ligne par ligne et la modification la plus récente l'emporte. Les suppressions sont propagées. Un verrou (`.lock`) empêche deux tablettes d'écrire la base réseau en même temps.
 - Une sauvegarde quotidienne de la base réseau est faite dans `sauvegardes\` à côté du fichier (30 jours conservés).
 - Les modifications sont datées par une **horloge logique hybride** : une tablette dont l'horloge retarde ne peut plus écraser une saisie plus récente. Un écart de plus de 5 min avec le serveur de fichiers est signalé (Configuration → Base de données) ; les horloges doivent rester synchronisées par Windows.
@@ -86,7 +86,7 @@ La colonne `emissaire_id` de la table `suivi` contient l'identifiant de la **cib
 
 ## WiFi
 
-Toutes les 15 s, l'application lit l'état WiFi avec `netsh wlan show interfaces`. Sous Windows 11 24H2, `netsh wlan` exige l'autorisation **Localisation** : si elle manque, un message l'indique dans Configuration → WiFi avec un bouton vers le réglage Windows, et la reconnexion automatique est suspendue tant que le réseau est joignable. Si la tablette n'est pas connectée à `einstein` et que ce réseau est visible (`netsh wlan show networks`), elle lance `netsh wlan connect`. En cas d'échecs répétés, les tentatives sont espacées jusqu'à 2 min. L'état, le signal, les réseaux visibles et les profils enregistrés sont affichés dans Configuration → WiFi.
+Toutes les 15 s, l'application lit l'état WiFi avec `netsh wlan show interfaces`. Sous Windows 11 24H2, `netsh wlan` exige l'autorisation **Localisation** : si elle manque, un message l'indique dans Configuration → WiFi avec un bouton vers le réglage Windows, et la reconnexion automatique est suspendue tant que le réseau est joignable. Si la tablette n'est pas connectée à `maxwell-ng` (ou au réseau choisi) et que ce réseau est visible (`netsh wlan show networks`), elle lance `netsh wlan connect`. En cas d'échecs répétés, les tentatives sont espacées jusqu'à 2 min. L'état, le signal, les réseaux visibles et les profils enregistrés sont affichés dans Configuration → WiFi.
 
 ## Modules
 
@@ -131,6 +131,6 @@ Arborescence : `src/main` contient le processus principal (base sql.js, synchron
 ## Points à valider sur site
 
 - Le chemin réel du partage réseau et les droits d'écriture des comptes des tablettes.
-- Le profil WiFi `einstein` : type d'authentification, et s'il est enregistré pour « tous les utilisateurs ».
+- Le profil WiFi `maxwell-ng` : type d'authentification, et s'il est enregistré pour « tous les utilisateurs ».
 - La formule de zonage reprise du classeur : au-delà de 4 000 (dose mensuelle), le classement se fait selon le DeD ambiant (< 2 000 → ZCJ, < 100 000 → ZCO).
 - Le débit théorique à renseigner pour les surveillances Aérosol et Gaz de chaque émissaire.

@@ -1,9 +1,10 @@
 /* Gestion du WiFi sous Windows via netsh (aucune dépendance native).
    - état de l'interface (connecté ?, SSID, signal)
    - liste des réseaux visibles et des profils enregistrés
-   - reconnexion automatique au réseau cible (« einstein » par défaut) en cas de perte
+   - reconnexion automatique au réseau cible (« maxwell-ng » par défaut) en cas de perte
    La connexion utilise le profil WiFi enregistré dans Windows (créé une fois par l'informatique / l'utilisateur). */
 'use strict';
+const SSID_DEFAUT = 'maxwell-ng';   // réseau WiFi cible par défaut (anciennement « einstein »)
 const { execFile } = require('child_process');
 const IS_WIN = process.platform === 'win32';
 
@@ -53,7 +54,7 @@ function parseProfiles(out) {
 
 class Wifi {
   constructor(opts) {
-    this.target = opts.ssid || 'einstein';
+    this.target = opts.ssid || SSID_DEFAUT;
     this.auto = opts.auto !== false;
     this.onStatus = opts.onStatus || (() => {});
     this.log = opts.log || (() => {});
@@ -62,7 +63,7 @@ class Wifi {
     this._timer = null; this._busy = false; this._fails = 0;
   }
   configure({ ssid, auto }) {
-    if (ssid !== undefined) this.target = ssid || 'einstein';
+    if (ssid !== undefined) this.target = ssid || SSID_DEFAUT;
     if (auto !== undefined) this.auto = !!auto;
     this.status.target = this.target;
     return this.tick();
@@ -125,4 +126,4 @@ class Wifi {
   _emit() { this.onStatus(Object.assign({}, this.status)); }
 }
 
-module.exports = { Wifi, parseInterfaces, parseNetworks, parseProfiles, localisationRequise };
+module.exports = { Wifi, SSID_DEFAUT, parseInterfaces, parseNetworks, parseProfiles, localisationRequise };

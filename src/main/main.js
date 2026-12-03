@@ -7,7 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const { pathToFileURL } = require('url');
 const { Store, uuid } = require('./db');
-const { Wifi } = require('./wifi');
+const { Wifi, SSID_DEFAUT } = require('./wifi');
 const seed = require('./seed');
 const maj = require('./updater');
 
@@ -37,7 +37,7 @@ const DEFAULT_CONFIG = {
   deviceId: null,
   netDbPath: '',                 // ex. \\serveur\partage\SPRE\spre_terrain.sqlite
   syncIntervalSec: 60,
-  wifiSsid: 'einstein',
+  wifiSsid: SSID_DEFAUT,   // 'maxwell-ng'
   wifiAuto: true,
   vkbd: true,                    // clavier virtuel
   vkbdLayout: 'azerty',
@@ -52,6 +52,9 @@ const DEFAULT_CONFIG = {
 let CONFIG = Object.assign({}, DEFAULT_CONFIG);
 try { Object.assign(CONFIG, JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'))); } catch (e) { /* première ouverture */ }
 if (!CONFIG.deviceId) CONFIG.deviceId = 'T-' + uuid().slice(0, 8);
+/* 1.8.0 : le réseau par défaut devient « maxwell-ng ». Les tablettes qui avaient gardé l'ancien défaut « einstein »
+   (écrit dans config.json au premier lancement) basculent une seule fois ; un autre réseau choisi n'est pas touché. */
+if (!CONFIG.wifiSsidMigre) { if (!CONFIG.wifiSsid || CONFIG.wifiSsid === 'einstein') CONFIG.wifiSsid = SSID_DEFAUT; CONFIG.wifiSsidMigre = 1; }
 function saveConfig() { fs.writeFileSync(CONFIG_FILE, JSON.stringify(CONFIG, null, 2)); }
 saveConfig();
 
