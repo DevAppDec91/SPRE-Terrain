@@ -1,4 +1,4 @@
-# SPRE Terrain 1.2.0
+# SPRE Terrain 1.3.0
 
 Application Electron portable pour tablette tactile Windows : suivi des émissaires, requalification des barboteurs, zonage RP, stratégie de mesure / MIARO, outils de radioprotection.
 
@@ -57,6 +57,8 @@ Toutes les 15 s, l'application lit l'état WiFi avec `netsh wlan show interfaces
 | Outils radioprotection | Nucléides, Décroissance, Débit de dose, Dose labo, Activité surfacique et Gamma (GammaFinder), extraits de Radioprotection v1.16 sans modification des calculs. |
 | Contrôle d'ambiance, Fiches réflexes | Modules prévus. L'import et la consultation de fichiers Excel sont déjà possibles. |
 | Configuration | Onglets Installations & émissaires (installations, émissaires, balises, plans) et Types de surveillance, en plus de la base réseau, du WiFi, de l'interface et du poste. Un émissaire a un seul champ **Nom / repère**. La coche **« Remplir la fiche de suivi »** se trouve dans **chaque moyen de surveillance** ajouté (PIAFF, Barboteur C14, Barboteur H3, aérosol…), pour les émissaires comme pour les balises : seuls les moyens cochés apparaissent dans le suivi et reçoivent le planning F12. Un moyen nouvellement ajouté est coché par défaut. |
+| Configuration par Excel | Configuration → Installations & émissaires : **Télécharger le modèle Excel** (feuilles Installations, Émissaires, Balises, Moyens de surveillance, Agents, Groupes, avec listes déroulantes et exemples), **Importer la configuration** (aperçu des créations / mises à jour et des erreurs ligne par ligne avant enregistrement ; une cellule vide ne modifie pas la valeur existante ; lignes « EXEMPLE » ignorées) et **Exporter la configuration actuelle** au même format. Le modèle est régénéré par `python3 tools/build_modele_config.py`. |
+| Plans SVG multicalques | Dans l'onglet Plans d'une installation, un fichier `.svg` s'ouvre dans une visionneuse : liste des calques (calques et sous-calques Inkscape, ou groupes de premier niveau pour Illustrator et autres logiciels), **choix des calques à ouvrir**, puis affichage avec zoom et déplacement au doigt (pincer pour zoomer) et calques activables à la volée. Le choix est mémorisé pour chaque plan. Les scripts éventuellement contenus dans le SVG sont retirés. |
 | Référentiel | Agents (nom, prénom, matricule, fonction, affectation à plusieurs installations et/ou groupes), groupes d'installations, installations (émissaires avec plusieurs surveillances, répertoire des plans avec visionneuse, balises avec coefficient et classement EIP/AIP ; l'installation elle-même n'a pas de classement), types de surveillance (liste de choix modifiable et profil de calcul). |
 
 Clavier virtuel : il s'ouvre automatiquement selon le champ (pavé numérique, calendrier, AZERTY avec accents et symboles), y compris dans les pages intégrées. On peut le désactiver dans Configuration → Interface.

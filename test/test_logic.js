@@ -97,6 +97,39 @@ if (fs.existsSync(F12)) {
   ok(y27.find(c => c.date === '2027-04-30').periode === '05I', 'F12 : période de la collecte (05I le 30/04) et non du mois de la date');
 }
 
+/* ---- Modèle Excel de configuration : import / export ---- */
+const CI = require('../src/shared/confimport');
+const modele = path.join(__dirname, '..', 'src', 'renderer', 'modeles', 'Modele_configuration_SPRE_Terrain.xlsx');
+const xm = readExcel(modele);
+const sh = n => xm.sheets.find(s => s.name === n).rows;
+ok(Object.values(CI.SHEETS).every(d => xm.sheets.some(s => s.name === d.nom) && d.cols.every(([k, h], i) => sh(d.nom)[0][i] === h)), 'modèle : feuilles et en-têtes conformes à l\'import');
+const types = require('../src/main/seed').TYPES.map(t => Object.assign({}, t));
+let n0 = 0; const uid = () => 'id' + (++n0);
+let pl = CI.plan(xm.sheets, { inst: [], emis: [], balises: [], agents: [], groupes: [], types }, uid);
+ok(pl.ops.length === 0 && pl.errors.length === 0, 'modèle vierge : lignes EXEMPLE ignorées');
+sh('Installations').push(['OSIRIS', 'INB 40', '635F', '\\\\srv\\plans', '']);
+sh('Émissaires').push(['OSIRIS', 'E12', 'EIP', ''], ['OSIRIS', 'E13', 'xyz', '']);
+sh('Balises').push(['OSIRIS', 'BAL-01', 'Aérosol', 'SN1', 'L102', '1,25', 'AIP', '']);
+sh('Moyens de surveillance').push(['OSIRIS', 'E12', 'Émissaire', 'PIAFF', 'Oui', 'P-42', 'Horaire (h)', 3, 20, '', '2026-01-02'],
+  ['OSIRIS', 'E12', 'Émissaire', 'Barboteur H3', 'Non', '', '', '', '', 'Eau', ''], ['OSIRIS', 'BAL-01', 'Balise', 'aerosol', '', '', '', 10, 0.15, '', ''],
+  ['OSIRIS', 'E99', 'Émissaire', 'PIAFF', '', '', '', '', '', '', ''], ['OSIRIS', 'E12', 'Émissaire', 'Neutron', '', '', '', '', '', '', '']);
+sh('Groupes').push(['Réacteurs', 'OSIRIS', '']);
+sh('Agents').push(['Curie', 'Marie', 'A001', 'RP', '', 'OSIRIS', 'Réacteurs'], ['Sans', '', 'A002', '', '', '', '']);
+pl = CI.plan(xm.sheets, { inst: [], emis: [], balises: [], agents: [], groupes: [], types }, uid);
+const op = (t, f) => pl.ops.filter(o => o.table === t).map(o => o.obj).find(f);
+const e12 = op('emissaires', o => o.nom === 'E12'), bal = op('balises', o => o.nom === 'BAL-01'), osi = op('installations', o => o.nom === 'OSIRIS');
+ok(osi && e12 && e12.installation_id === osi.id && e12.classement === 'EIP', 'import : installation et émissaire liés');
+ok(e12.surveillances.length === 2 && e12.surveillances[0].compteur === 'horaire' && Math.abs(e12.surveillances[0].tolerance - 0.2) < 1e-9 && e12.surveillances[1].suivi === 0, 'import : moyens de surveillance (compteur, tolérance %, coche fiche de suivi)');
+ok(bal.coefficient === 1.25 && bal.surveillances[0].type_id === 'ts-aerosol' && bal.surveillances[0].suivi === 1 && bal.surveillances[0].tolerance === 0.15, 'import : balise, coefficient, moyen par code');
+const ag = op('agents', o => o.matricule === 'A001');
+ok(ag.installations[0] === osi.id && ag.groupes.length === 1 && ag.actif === 1, 'import : agent affecté à installation et groupe');
+ok(pl.errors.length === 4 && pl.errors.some(e => /E13|xyz/.test(e)) && pl.errors.some(e => /E99/.test(e)) && pl.errors.some(e => /Neutron/.test(e)) && pl.errors.some(e => /A002|obligatoires/.test(e)), 'import : erreurs signalées ligne par ligne');
+// aller-retour : export de la configuration importée puis réimport = mises à jour seulement
+const data = { inst: [], emis: [], balises: [], agents: [], groupes: [], types };
+pl.ops.forEach(o => { const t = { installations: 'inst', emissaires: 'emis', balises: 'balises', agents: 'agents', groupes: 'groupes' }[o.table]; const L = data[t]; const i = L.findIndex(x => x.id === o.obj.id); if (i < 0) L.push(Object.assign({}, o.obj)); else Object.assign(L[i], o.obj); });
+const exp = CI.exporter(data), pl2 = CI.plan(exp, data, uid);
+ok(pl2.errors.length === 0 && Object.values(pl2.counts).every(c => c.crees === 0), 'export puis réimport : aucune création, aucune erreur');
+
 /* ---- Fusion des bases locale / réseau ---- */
 (async () => {
   const { Store } = require('../src/main/db');

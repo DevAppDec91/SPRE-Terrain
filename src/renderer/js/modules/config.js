@@ -11,6 +11,11 @@ App.route('config', {
     const cfg = await api.getConfig();
     if (tab === 'inst') {
       pane.innerHTML = `<p class="muted" style="margin-top:0">Installations, émissaires (nom / repère, classement EIP/AIP, moyens de surveillance PIAFF, barboteurs… avec pour chacun la coche « Remplir la fiche de suivi ») et balises (coefficient, EIP/AIP, moyens de surveillance facultatifs). Touchez une installation pour ouvrir ses onglets Émissaires, Balises et Plans.</p><div id="cfg-sub"></div>`;
+      pane.insertAdjacentHTML('afterbegin', `<div class="card"><h3>Configuration par fichier Excel</h3><p class="muted" style="margin-top:0">Modèle avec les feuilles Installations, Émissaires, Balises, Moyens de surveillance, Agents et Groupes (listes déroulantes, exemples). Un aperçu est affiché avant tout enregistrement ; une cellule vide ne modifie pas la valeur existante.</p>
+        <div class="bar" style="margin:0"><button class="btn" id="cx-mod">📄 Télécharger le modèle Excel</button><button class="btn pri" id="cx-imp">Importer la configuration (Excel)</button><button class="btn" id="cx-exp">Exporter la configuration actuelle</button></div></div>`);
+      $('#cx-mod', pane).onclick = async () => { const f = await api.saveModele('Modele_configuration_SPRE_Terrain.xlsx'); if (f) UI.toast('Modèle enregistré.', 'ok'); };
+      $('#cx-imp', pane).onclick = importConfig;
+      $('#cx-exp', pane).onclick = () => api.writeExcel('Configuration_SPRE_Terrain_' + UI.today() + '.xlsx', ConfImport.exporter(refData()).map(sh => ({ name: sh.name, rows: sh.rows, cols: sh.rows[0].map(h => Math.max(12, Math.min(40, String(h).length + 2))) })));
       return App.routes.installations.render($('#cfg-sub', pane), {});
     }
     if (tab === 'types') { pane.innerHTML = '<div id="cfg-sub"></div>'; return App.routes.types.render($('#cfg-sub', pane), {}); }
@@ -118,4 +123,23 @@ async function cfgPoste(pane, cfg) {
   $('#p-quit', pane).onclick = async () => { if (await UI.confirm("Quitter l'application ? Les modifications en attente sont envoyées si le réseau est accessible.", { ok: 'Quitter' })) api.quit(); };
   $('#p-save', pane).onclick = async () => { App.config = await api.setConfig({ deviceName: $('#p-name', pane).value.trim() }); UI.toast('Enregistré.', 'ok'); };
   App._cfgPaint = null;
+}
+
+/* ---------- Import / export de la configuration (modèle Excel) ---------- */
+function refData() { return { inst: Ref.inst, emis: Ref.emis, balises: Ref.balises, agents: Ref.agents, groupes: Ref.groupes, types: Ref.types }; }
+async function importConfig() {
+  const x = await api.readExcel(); if (!x) return;
+  await Ref.load();
+  const r = ConfImport.plan(x.sheets, refData(), () => crypto.randomUUID());
+  const LIB = { installations: 'Installations', groupes: "Groupes d'installations", emissaires: 'Émissaires', balises: 'Balises', moyens: 'Moyens de surveillance', agents: 'Agents' };
+  const rows = Object.keys(LIB).filter(k => r.counts[k]).map(k => `<tr><td>${LIB[k]}</td><td class="n">${r.counts[k].crees}</td><td class="n">${r.counts[k].maj}</td></tr>`).join('');
+  const nOps = r.ops.length;
+  UI.modal({ title: 'Import de la configuration · ' + x.name, wide: true,
+    body: `${rows ? `<div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr><th>Données</th><th class="n">Créations</th><th class="n">Mises à jour</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty">Aucune ligne à importer.</div>'}
+      ${r.errors.length ? `<h3 style="margin:16px 0 8px">${r.errors.length} ligne(s) en erreur (non importées)</h3><ul class="alerts">${r.errors.slice(0, 60).map(e => `<li class="bad">${esc(e)}</li>`).join('')}${r.errors.length > 60 ? `<li>… et ${r.errors.length - 60} autre(s)</li>` : ''}</ul>` : '<ul class="alerts" style="margin-top:12px"><li class="ok">Aucune erreur détectée.</li></ul>'}`,
+    buttons: [{ label: 'Annuler' }, ...(nOps ? [{ label: r.errors.length ? 'Importer les lignes valides' : 'Importer', cls: 'pri', onClick: async () => {
+      const byT = {}; r.ops.forEach(o => (byT[o.table] = byT[o.table] || []).push(o.obj));
+      for (const t of ['installations', 'groupes', 'emissaires', 'balises', 'agents']) if (byT[t]) await api.saveMany(t, byT[t]);
+      await Ref.load(); App.fillOperators(); UI.toast('Configuration importée.', 'ok'); App.render();
+    } }] : [])] });
 }

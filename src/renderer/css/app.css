@@ -175,3 +175,17 @@ iframe.embed{flex:1;width:100%;border:0;background:#fff}
 .pr .box{display:inline-block;width:11px;height:11px;border:1px solid #333;vertical-align:-1px;text-align:center;font-size:9px;line-height:10px;margin:0 3px}
 .pr .sigimg{height:14mm}
 .pr tr{break-inside:avoid}
+
+/* ---- visionneuse SVG multicalques ---- */
+.svl-list{display:flex;flex-direction:column;max-height:55vh;overflow:auto}
+.svl-item{min-height:44px;border-bottom:1px solid var(--line)}
+.svl-wrap{display:flex;gap:12px;height:100%;min-height:60vh}
+.svl-side{flex:0 0 270px;display:flex;flex-direction:column;min-height:0}
+.svl-side .svl-list{max-height:none;flex:1}
+.svl-view{position:relative;flex:1;overflow:hidden;border:1px solid var(--line);border-radius:12px;background:#fff;touch-action:none;cursor:grab}
+.svl-stage{position:absolute;left:0;top:0;transform-origin:0 0}
+.svl-stage svg{display:block;overflow:visible}
+.svl-tools{position:absolute;right:10px;top:10px;z-index:2;display:flex;gap:6px}
+.modal .mb:has(.svl-wrap){display:flex;flex-direction:column}
+.modal .mb:has(.svl-wrap) .svl-wrap{flex:1}
+@media (max-width:900px){.svl-wrap{flex-direction:column}.svl-side{flex:0 0 auto;max-height:30vh}}

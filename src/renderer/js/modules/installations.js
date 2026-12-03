@@ -195,10 +195,11 @@ async function plansPane(pane, inst) {
   if (files === null) { pane.innerHTML = `<ul class="alerts"><li class="bad">Répertoire inaccessible : ${esc(inst.rep_plans)} (réseau indisponible ?)</li></ul>`; return; }
   const ok = ['pdf', 'png', 'jpg', 'jpeg', 'gif', 'bmp', 'svg', 'webp'];
   pane.innerHTML = `<div class="bar"><span class="muted">${files.length} fichier(s) dans ${esc(inst.rep_plans)}</span><span class="sp"></span><button class="btn" id="b-open">Ouvrir le dossier</button></div>
-    <div class="tiles">${files.map((f, i) => `<button class="tile" style="--tc:var(--c2);min-height:96px" data-i="${i}"><div><div class="ic" style="font-size:26px">${f.ext === 'pdf' ? '📄' : ok.includes(f.ext) ? '🖼️' : '📎'}</div><div class="tt" style="font-size:15px;word-break:break-all">${esc(f.name)}</div></div></button>`).join('') || '<div class="empty">Dossier vide.</div>'}</div>`;
+    <div class="tiles">${files.map((f, i) => `<button class="tile" style="--tc:var(--c2);min-height:96px" data-i="${i}"><div><div class="ic" style="font-size:26px">${f.ext === 'pdf' ? '📄' : f.ext === 'svg' ? '🗺️' : ok.includes(f.ext) ? '🖼️' : '📎'}</div><div class="tt" style="font-size:15px;word-break:break-all">${esc(f.name)}</div></div></button>`).join('') || '<div class="empty">Dossier vide.</div>'}</div>`;
   $('#b-open', pane).onclick = () => api.openPath(inst.rep_plans);
   $$('.tile', pane).forEach(t => t.onclick = () => {
     const f = files[+t.dataset.i];
+    if (f.ext === 'svg') return SvgPlan.open(f);
     if (!ok.includes(f.ext)) return api.openPath(f.path);
     const url = 'app://plan/?p=' + encodeURIComponent(f.path);
     const m = UI.modal({ title: f.name, wide: true, body: f.ext === 'pdf' ? `<iframe src="${url}" style="width:100%;height:72vh;border:0"></iframe>` : `<img src="${url}" style="max-width:100%;display:block;margin:auto">`,

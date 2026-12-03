@@ -272,6 +272,15 @@ h('logo:set', async () => {
   return true;
 });
 h('app:quit', () => app.quit());
+h('modele:save', async (nom) => {
+  const src = path.join(UI, 'modeles', path.basename(nom));
+  if (!fs.existsSync(src)) throw new Error('Modèle introuvable');
+  const r = await dialog.showSaveDialog(win, { title: 'Enregistrer le modèle Excel', defaultPath: path.join(app.getPath('documents'), path.basename(nom)), filters: [{ name: 'Excel', extensions: ['xlsx'] }] });
+  if (r.canceled) return null;
+  fs.copyFileSync(src, r.filePath); shell.openPath(r.filePath);
+  log('Modèle enregistré : ' + r.filePath);
+  return r.filePath;
+});
 h('app:shortcut', () => {
   // raccourci Bureau vers le programme Electron officiel, avec l'icône SPRE Terrain du dossier
   if (process.platform !== 'win32') return { ok: false, msg: 'Disponible uniquement sous Windows.' };

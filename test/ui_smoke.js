@@ -44,6 +44,21 @@ const errors = [];
   await win.click('.tabs button[data-t=bal]'); await win.click('#b-new'); await win.fill('.modal [data-k=nom]', 'BAL-AERO-01'); await win.fill('.modal [data-k=coefficient]', '1,25');
   if (await win.$('.modal .form [data-k=suivi]:not([data-surv] *)')) {} await win.click('.modal [data-sv-chips] >> text=Aérosol'); await win.fill('.modal [data-surv=ts-aerosol] [data-k=debit_th]', '10');
   await shot('04b_balise'); await win.click('.modal .btn.pri'); await win.waitForTimeout(500); await shot('04c_balises');
+  // plans SVG multicalques
+  const PLANS = path.join(DATA, 'plans'); fs.mkdirSync(PLANS); for (const f of ['plan_inkscape.svg', 'plan_illustrator.svg']) fs.copyFileSync(path.join(__dirname, 'fixtures', f), path.join(PLANS, f));
+  await win.click('.tabs button[data-t=gen]'); await win.fill('[data-k=rep_plans]', PLANS); await win.click('#b-save'); await win.waitForTimeout(500);
+  await win.click('.tabs button[data-t=plans]'); await win.waitForSelector('.tile >> text=plan_inkscape.svg');
+  await win.click('.tile >> text=plan_inkscape.svg'); await win.waitForSelector('.svl-item'); await shot('04d_svg_choix_calques');
+  const noms = await win.$$eval('.modal .svl-item', l => l.map(x => x.textContent.trim())); console.log('calques :', noms.join(' | '));
+  await win.uncheck('.modal .svl-item:has-text("Balises") input'); await win.click('.modal .btn.pri'); await win.waitForSelector('.svl-stage svg'); await win.waitForTimeout(500);
+  await shot('04e_svg_vue');
+  const etat = await win.evaluate(() => ({ script: !!document.querySelector('.svl-stage script'), onclick: !!document.querySelector('.svl-stage [onclick]'), balises: getComputedStyle(document.querySelector('.svl-stage #layer3')).display, fond: getComputedStyle(document.querySelector('.svl-stage #layer1')).display }));
+  console.log('svg :', JSON.stringify(etat)); if (etat.script || etat.onclick || etat.balises !== 'none' || etat.fond === 'none') throw new Error('calques / nettoyage SVG incorrects');
+  await win.check('.svl-side .svl-item:has-text("Réseaux") input'); await win.click('.svl-tools [data-z=in]'); await win.click('.svl-tools [data-z=in]'); await shot('04f_svg_zoom_calque');
+  await win.click('.modal [data-x]');
+  await win.click('.tile >> text=plan_illustrator.svg'); await win.waitForSelector('.svl-item');
+  console.log('calques Illustrator :', (await win.$$eval('.modal .svl-item', l => l.map(x => x.textContent.trim()))).join(' | '));
+  await win.click('.modal .btn.pri'); await win.waitForSelector('.svl-stage svg'); await win.click('.modal [data-x]');
   // agent
   await win.click('#b-home'); await win.click('[data-go=agents]'); await win.click('#b-new');
   await win.fill('.modal [data-k=nom]', 'Curie'); await win.fill('.modal [data-k=prenom]', 'Marie'); await win.fill('.modal [data-k=matricule]', 'A001');
@@ -125,6 +140,12 @@ const errors = [];
   await win.click('#b-quit'); await win.waitForSelector('.modal'); await shot('25_quitter'); await win.click('.modal .btn:not(.pri)');
   await win.click('#b-home'); await win.click('[data-go=installations]'); await win.click('#b-new'); await shot('26_nouvelle_installation'); if (await win.$('[data-k=classement]')) throw new Error('classement encore présent sur l\'installation');
   await win.click('#b-home'); await win.click('.tile >> text=Configuration'); await win.waitForTimeout(600); await shot('24b_config_inst');
+  // export puis réimport de la configuration (modèle Excel)
+  await win.waitForSelector('#cx-exp'); await win.click('#cx-exp'); await win.waitForTimeout(1500);
+  const xf = fs.readdirSync(OUT).find(f => f.startsWith('Configuration_SPRE_Terrain')); console.log('export configuration :', xf);
+  await mockOpen(path.join(OUT, xf)); await win.click('#cx-imp'); await win.waitForSelector('.modal .mb table, .modal .empty'); await shot('24c_import_config');
+  console.log('aperçu import :', await win.$eval('.modal .mb', e => e.innerText.replace(/\s+/g, ' ').slice(0, 200)));
+  await win.click('.modal .btn.pri'); await win.waitForTimeout(800);
   await win.click('#st-wifi'); await win.waitForTimeout(500); await shot('24_wifi');
   const st = await win.evaluate(() => api.status());
   console.log('état base :', JSON.stringify(st.db));
