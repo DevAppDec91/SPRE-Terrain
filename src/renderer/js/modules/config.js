@@ -10,7 +10,7 @@ App.route('config', {
     const pane = $('#pane', v);
     const cfg = await api.getConfig();
     if (tab === 'inst') {
-      pane.innerHTML = `<p class="muted" style="margin-top:0">Installations, émissaires (surveillances, classement EIP/AIP, coche « Remplir la fiche de suivi ») et balises (coefficient, EIP/AIP, coche « Remplir la fiche de suivi »). Touchez une installation pour ouvrir ses onglets Émissaires, Balises et Plans.</p><div id="cfg-sub"></div>`;
+      pane.innerHTML = `<p class="muted" style="margin-top:0">Installations, émissaires (nom / repère, classement EIP/AIP, moyens de surveillance PIAFF, barboteurs… avec pour chacun la coche « Remplir la fiche de suivi ») et balises (coefficient, EIP/AIP, moyens de surveillance facultatifs). Touchez une installation pour ouvrir ses onglets Émissaires, Balises et Plans.</p><div id="cfg-sub"></div>`;
       return App.routes.installations.render($('#cfg-sub', pane), {});
     }
     if (tab === 'types') { pane.innerHTML = '<div id="cfg-sub"></div>'; return App.routes.types.render($('#cfg-sub', pane), {}); }

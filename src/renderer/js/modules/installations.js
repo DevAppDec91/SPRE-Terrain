@@ -65,15 +65,18 @@ function genPane(pane, inst, p) {
 }
 
 /* ---------- Émissaires ---------- */
+function survTags(c) {
+  return (c.surveillances || []).filter(s => Ref.typeOf(s.type_id)).map(s => { const on = Ref.survEnSuivi(c, s);
+    return `<span class="tag" style="${on ? 'background:var(--ok-soft);color:var(--ok);font-weight:600' : ''}">${on ? '✓ ' : ''}${esc(survLabel(s))}${s.appareil ? ' · ' + esc(s.appareil) : ''}</span>`; }).join('') || '<span class="muted">—</span>';
+}
 function survLabel(s) { const t = Ref.typeOf(s.type_id); return t ? t.nom : '?'; }
 async function emisPane(pane, inst) {
   const L = Ref.emisOfInst(inst.id);
   pane.innerHTML = `<div class="bar"><span class="muted">Chaque émissaire peut avoir plusieurs surveillances ; débit, tolérance et appareil se précisent par surveillance.</span><span class="sp"></span><button class="btn pri" id="b-new">＋ Nouvel émissaire</button></div>
     ${UI.table([
-      { l: 'Émissaire', f: e => `<b>${esc(e.nom)}</b>` }, { l: 'Repère', k: 'repere' }, { l: 'Classement', f: e => clsBadge(e.classement) },
-      { l: 'Surveillances', f: e => (e.surveillances || []).map(s => `<span class="tag">${esc(survLabel(s))}${s.appareil ? ' · ' + esc(s.appareil) : ''}</span>`).join('') || '—' },
-      { l: 'Fiche de suivi', f: e => Ref.enSuivi(e, 'emissaire') ? '<span class="badge b-ok">✓ Oui</span>' : '<span class="badge b-mut">Non</span>' },
-      { l: '', f: e => Ref.enSuivi(e, 'emissaire') ? `<button class="btn sm" data-suivi="${e.id}">Suivi →</button>` : '' }
+      { l: 'Émissaire (nom / repère)', f: e => `<b>${esc(e.nom)}</b>${e.repere && !String(e.nom).includes(e.repere) ? ' (' + esc(e.repere) + ')' : ''}` }, { l: 'Classement', f: e => clsBadge(e.classement) },
+      { l: 'Moyens de surveillance (✓ = fiche de suivi)', f: e => survTags(Object.assign({ kind: 'emissaire' }, e)) },
+      { l: '', f: e => Ref.survsEnSuivi(Object.assign({ kind: 'emissaire' }, e)).length ? `<button class="btn sm" data-suivi="${e.id}">Suivi →</button>` : '' }
     ], L, { click: true, empty: 'Aucun émissaire.' })}`;
   $$('tr.click', pane).forEach(tr => tr.onclick = (ev) => {
     const b = ev.target.closest('[data-suivi]');
@@ -86,6 +89,7 @@ async function emisPane(pane, inst) {
 function survBlock(s, t) {
   const p = (t && t.profil) || {};
   const f = [
+    { k: 'suivi', l: 'Remplir la fiche de suivi (fiche F7 et planning F12)', t: 'check', wide: true },
     { k: 'appareil', l: 'Appareil / n° de série', ph: p.appareil || '' },
     ...(p.compteur !== 'aucun' ? [
       { k: 'compteur', l: 'Type de compteur', t: 'select', opts: COMPTEURS.filter(c => c.v !== 'aucun'), empty: true, hint: 'Vide : ' + ((COMPTEURS.find(c => c.v === p.compteur) || {}).l || '') },
@@ -94,7 +98,7 @@ function survBlock(s, t) {
     ...(p.nb_biberons > 0 ? [{ k: 'liquide', l: 'Liquide', t: 'select', opts: ['Eau', 'Soude'], ph: p.liquide }] : []),
     { k: 'mise_service', l: 'Mise en service', t: 'date' }
   ];
-  const vals = Object.assign({}, s, { tolerance: s.tolerance !== undefined && s.tolerance !== null ? s.tolerance * 100 : null });
+  const vals = Object.assign({}, s, { tolerance: s.tolerance !== undefined && s.tolerance !== null ? s.tolerance * 100 : null, suivi: s._suivi });
   return `<div class="subcard" data-surv="${t.id}"><b>${esc(t.nom)}</b> <span class="muted small">— ${profilResume(p)}</span><div style="margin-top:8px">${UI.form(f, vals)}</div></div>`;
 }
 /* Choix des surveillances (plusieurs) + paramètres par surveillance — commun aux émissaires et aux balises */
@@ -102,32 +106,37 @@ function survEditorHtml(survs) {
   const sel = new Set((survs || []).map(s => s.type_id));
   return `<div class="chips" data-sv-chips>${Ref.types.map(t => `<button type="button" class="c ${sel.has(t.id) ? 'on' : ''}" data-tid="${t.id}">${esc(t.nom)}</button>`).join('')}</div><div data-sv-blocks></div>`;
 }
-function survEditorBind(root, survs) {
+function survEditorBind(root, survs, owner) {
   const chips = $('[data-sv-chips]', root), blocks = $('[data-sv-blocks]', root);
   const paint = () => {
     const keep = {};
-    $$('[data-surv]', blocks).forEach(b => { const o = {}; $$('[data-k]', b).forEach(i => o[i.dataset.k] = i.value); keep[b.dataset.surv] = o; });
+    $$('[data-surv]', blocks).forEach(b => { const o = {}; $$('[data-k]', b).forEach(i => o[i.dataset.k] = i.type === 'checkbox' ? i.checked : i.value); keep[b.dataset.surv] = o; });
     const on = $$('.c.on', chips).map(c => c.dataset.tid);
-    blocks.innerHTML = on.map(tid => survBlock((survs || []).find(s => s.type_id === tid) || { type_id: tid }, Ref.typeOf(tid))).join('');
-    for (const [tid, o] of Object.entries(keep)) { const b = $(`[data-surv="${tid}"]`, blocks); if (b) for (const [k, val] of Object.entries(o)) { const i = $(`[data-k="${k}"]`, b); if (i) i.value = val; } }
+    blocks.innerHTML = on.map(tid => {
+      const s = (survs || []).find(x => x.type_id === tid);
+      // moyen existant : sa coche (ou l'ancienne coche globale) ; moyen ajouté : coché par défaut
+      return survBlock(Object.assign({ type_id: tid }, s, { _suivi: s ? Ref.survEnSuivi(owner, s) : true }), Ref.typeOf(tid));
+    }).join('');
+    for (const [tid, o] of Object.entries(keep)) { const b = $(`[data-surv="${tid}"]`, blocks); if (b) for (const [k, val] of Object.entries(o)) { const i = $(`[data-k="${k}"]`, b); if (i) { if (i.type === 'checkbox') i.checked = val; else i.value = val; } } }
   };
   chips.addEventListener('click', ev => { const c = ev.target.closest('.c'); if (!c) return; c.classList.toggle('on'); paint(); });
   paint();
   return () => $$('[data-surv]', blocks).map(blk => {
     const tid = blk.dataset.surv, old = (survs || []).find(x => x.type_id === tid) || {};
     const o = Object.assign({}, old, { type_id: tid });
-    for (const inp of $$('[data-k]', blk)) { const k = inp.dataset.k; o[k] = ['debit_th', 'tolerance'].includes(k) ? Calc.num(inp.value) : inp.value.trim(); }
+    for (const inp of $$('[data-k]', blk)) { const k = inp.dataset.k; o[k] = inp.type === 'checkbox' ? (inp.checked ? 1 : 0) : ['debit_th', 'tolerance'].includes(k) ? Calc.num(inp.value) : inp.value.trim(); }
     if (o.tolerance !== null && o.tolerance !== undefined) o.tolerance = o.tolerance / 100;
     return o;
   });
 }
-const SUIVI_HINT = 'Coché : apparaît dans « Suivi des émissaires » pour remplir la fiche de suivi (F7) et reçoit le planning F12.';
+const SUIVI_HINT = 'Coché : ce moyen de surveillance apparaît dans « Suivi des émissaires » (fiche F7) et reçoit le planning F12.';
 function editEmissaire(inst, e) {
   const isNew = !e; e = e || { surveillances: [] };
-  const F = [{ k: 'nom', l: "Nom de l'émissaire", req: true }, { k: 'repere', l: 'Repère / n° (E…)' }, { k: 'classement', l: 'Classement EIP / AIP', t: 'select', opts: CLASSEMENTS }, { k: 'commentaire', l: 'Commentaire' },
-    { k: 'suivi', l: 'Remplir la fiche de suivi', t: 'check', hint: SUIVI_HINT }];
-  const body = `${UI.form(F, Object.assign({}, e, { suivi: Ref.enSuivi(e, 'emissaire') }))}
-    <h3 style="margin:18px 0 8px">Surveillances (plusieurs choix possibles)</h3>${survEditorHtml(e.surveillances)}`;
+  const F = [{ k: 'nom', l: "Nom / repère de l'émissaire", req: true, ph: 'ex. E12' }, { k: 'classement', l: 'Classement EIP / AIP', t: 'select', opts: CLASSEMENTS }, { k: 'commentaire', l: 'Commentaire', wide: true }];
+  // ancien champ « Repère » (v1.1 et avant) : repris dans le nom / repère unique
+  const nomRep = e.repere && !String(e.nom || '').includes(e.repere) ? `${e.nom || ''} (${e.repere})`.trim() : e.nom;
+  const body = `${UI.form(F, Object.assign({}, e, { nom: nomRep }))}
+    <h3 style="margin:18px 0 8px">Moyens de surveillance (plusieurs choix possibles)</h3><p class="muted small" style="margin:-4px 0 8px">Pour chaque moyen ajouté, cochez « Remplir la fiche de suivi » s'il doit être suivi (fiche F7, planning F12).</p>${survEditorHtml(e.surveillances)}`;
   let readSurv = null;
   const m = UI.modal({
     title: isNew ? 'Nouvel émissaire · ' + inst.nom : 'Émissaire · ' + e.nom, body, wide: true,
@@ -136,13 +145,12 @@ function editEmissaire(inst, e) {
       { label: 'Enregistrer', cls: 'pri', onClick: async (mm) => {
         const val = UI.read(mm.body, F);
         if (!val.nom) { UI.toast('Nom obligatoire.', 'bad'); return false; }
-        val.suivi = val.suivi ? 1 : 0;
-        await api.save('emissaires', Object.assign(isNew ? {} : { id: e.id }, val, { installation_id: inst.id, surveillances: readSurv() }));
+        await api.save('emissaires', Object.assign(isNew ? {} : { id: e.id }, val, { installation_id: inst.id, surveillances: readSurv(), repere: null }));
         await Ref.load(); UI.toast('Émissaire enregistré.', 'ok'); App.render();
       } }]
   });
   UI.bind(m.body);
-  readSurv = survEditorBind(m.body, e.surveillances);
+  readSurv = survEditorBind(m.body, e.surveillances, Object.assign({ kind: 'emissaire' }, e));
 }
 
 /* ---------- Balises ---------- */
@@ -153,35 +161,30 @@ async function balPane(pane, inst) {
     ${UI.table([
       { l: 'Balise', f: b => `<b>${esc(b.nom)}</b>` }, { l: 'Type', k: 'type' }, { l: 'N° / série', k: 'numero' }, { l: 'Emplacement', k: 'emplacement' },
       { l: 'Coefficient', n: true, f: b => UI.fmt(Calc.num(b.coefficient), 6) }, { l: 'EIP / AIP', f: b => clsBadge(b.classement) },
-      { l: 'Fiche de suivi', f: b => Ref.enSuivi(b, 'balise') ? '<span class="badge b-ok">✓ Oui</span> ' + (b.surveillances || []).map(x => `<span class="tag">${esc(survLabel(x))}</span>`).join('') : '<span class="badge b-mut">Non</span>' },
+      { l: 'Moyens de surveillance (✓ = fiche de suivi)', f: b => survTags(Object.assign({ kind: 'balise' }, b)) },
       { l: 'Commentaire', k: 'commentaire' },
-      { l: '', f: b => Ref.enSuivi(b, 'balise') ? `<button class="btn sm" data-suivi="${b.id}">Suivi →</button>` : '' }
+      { l: '', f: b => Ref.survsEnSuivi(Object.assign({ kind: 'balise' }, b)).length ? `<button class="btn sm" data-suivi="${b.id}">Suivi →</button>` : '' }
     ], L, { click: true, empty: 'Aucune balise.' })}<datalist id="dl-bal">${BAL_TYPES.map(t => `<option value="${esc(t)}">`).join('')}</datalist>`;
   const F = [{ k: 'nom', l: 'Nom / repère de la balise', req: true }, { k: 'type', l: 'Type', list: 'dl-bal' }, { k: 'numero', l: 'N° de série' }, { k: 'emplacement', l: 'Emplacement (local)' },
-    { k: 'coefficient', l: 'Coefficient', t: 'num' }, { k: 'classement', l: 'EIP / AIP', t: 'select', opts: CLASSEMENTS }, { k: 'commentaire', l: 'Commentaire', t: 'textarea' },
-    { k: 'suivi', l: 'Remplir la fiche de suivi', t: 'check', hint: SUIVI_HINT }];
+    { k: 'coefficient', l: 'Coefficient', t: 'num' }, { k: 'classement', l: 'EIP / AIP', t: 'select', opts: CLASSEMENTS }, { k: 'commentaire', l: 'Commentaire', t: 'textarea' }];
   const edit = b => {
     const isNew = !b; b = b || {};
     let readSurv = null;
     const m = UI.modal({ title: isNew ? 'Nouvelle balise' : 'Balise · ' + b.nom, wide: true,
-      body: UI.form(F, Object.assign({}, b, { suivi: Ref.enSuivi(b, 'balise') })) + `<div id="bal-sv"><h3 style="margin:18px 0 8px">Surveillance(s) de la fiche de suivi</h3>${survEditorHtml(b.surveillances)}</div>`,
+      body: UI.form(F, b) + `<h3 style="margin:18px 0 8px">Moyens de surveillance (facultatif)</h3><p class="muted small" style="margin:-4px 0 8px">Ajoutez un moyen et cochez « Remplir la fiche de suivi » si cette balise doit avoir une fiche de suivi.</p>${survEditorHtml(b.surveillances)}`,
       buttons: [...(isNew ? [] : [{ label: 'Supprimer', cls: 'danger', onClick: async () => { if (!await UI.confirm('Supprimer cette balise ?', { ok: 'Supprimer', danger: true })) return false; await api.remove('balises', b.id); App.render(); } }]),
         '|', { label: 'Annuler' }, { label: 'Enregistrer', cls: 'pri', onClick: async mm => {
           const val = UI.read(mm.body, F); if (!val.nom) { UI.toast('Nom obligatoire.', 'bad'); return false; }
-          val.suivi = val.suivi ? 1 : 0;
           const sv = readSurv();
-          if (val.suivi && !sv.length) { UI.toast('Fiche de suivi cochée : choisis au moins une surveillance.', 'bad'); return false; }
           await api.save('balises', Object.assign(isNew ? {} : { id: b.id }, val, { installation_id: inst.id, surveillances: sv })); await Ref.load(); UI.toast('Balise enregistrée.', 'ok'); App.render();
         } }] });
     UI.bind(m.body);
-    readSurv = survEditorBind(m.body, b.surveillances);
-    const chk = $('[data-k=suivi]', m.body), box = $('#bal-sv', m.body);
-    const show = () => { box.style.display = chk.checked ? '' : 'none'; }; chk.addEventListener('change', show); show();
+    readSurv = survEditorBind(m.body, b.surveillances, Object.assign({ kind: 'balise' }, b));
   };
   $$('tr.click', pane).forEach(tr => tr.onclick = ev => { const s2 = ev.target.closest('[data-suivi]'); if (s2) return App.go('suivi', { inst: inst.id, emis: s2.dataset.suivi }); edit(L[+tr.dataset.i]); });
   $('#b-new', pane).onclick = () => edit(null);
   $('#b-xl', pane).onclick = () => api.writeExcel(`Balises_${inst.nom}.xlsx`, [{ name: 'Balises', cols: [20, 16, 14, 20, 12, 10, 30],
-    rows: [['Balise', 'Type', 'N° série', 'Emplacement', 'Coefficient', 'EIP/AIP', 'Fiche de suivi', 'Commentaire'], ...L.map(b => [b.nom, b.type, b.numero, b.emplacement, Calc.num(b.coefficient), b.classement, Ref.enSuivi(b, 'balise') ? 'Oui' : 'Non', b.commentaire])] }]);
+    rows: [['Balise', 'Type', 'N° série', 'Emplacement', 'Coefficient', 'EIP/AIP', 'Fiche de suivi', 'Commentaire'], ...L.map(b => [b.nom, b.type, b.numero, b.emplacement, Calc.num(b.coefficient), b.classement, Ref.survsEnSuivi(Object.assign({ kind: 'balise' }, b)).map(s => survLabel(s)).join(', ') || 'Non', b.commentaire])] }]);
 }
 
 /* ---------- Plans ---------- */

@@ -161,13 +161,16 @@ const Ref = {
   agentOf(id) { return this.agents.find(x => x.id === id); },
   agentNom(a) { return a ? `${(a.nom || '').toUpperCase()} ${a.prenom || ''}`.trim() : ''; },
   emisOfInst(id) { return this.emis.filter(e => e.installation_id === id); },
-  /* « Fiche de suivi » cochée : par défaut oui pour un émissaire, non pour une balise */
+  /* ancienne coche globale (v1.1.x) : sert de valeur par défaut aux moyens de surveillance enregistrés avant la v1.2 */
   enSuivi(o, kind) { return o.suivi === null || o.suivi === undefined || o.suivi === '' ? kind === 'emissaire' : !!+o.suivi || o.suivi === true; },
+  /* « Remplir la fiche de suivi » : coche de chaque moyen de surveillance (PIAFF, Barboteur C14…) */
+  survEnSuivi(c, s) { return s.suivi === null || s.suivi === undefined || s.suivi === '' ? this.enSuivi(c, c.kind || 'emissaire') : s.suivi === true || !!+s.suivi; },
+  survsEnSuivi(c) { return (c.surveillances || []).filter(s => this.typeOf(s.type_id) && this.survEnSuivi(c, s)); },
   /* émissaires et balises (cibles d'une fiche de suivi) */
   cibles(instId, onlySuivi = true) {
     const E = this.emis.filter(e => !instId || e.installation_id === instId).map(e => Object.assign({ kind: 'emissaire' }, e));
     const B = this.balises.filter(b => !instId || b.installation_id === instId).map(b => Object.assign({ kind: 'balise' }, b));
-    return E.concat(B).filter(c => !onlySuivi || this.enSuivi(c, c.kind));
+    return E.concat(B).filter(c => !onlySuivi || this.survsEnSuivi(c).length > 0);
   },
   cibleOf(id) {
     const e = this.emisOf(id); if (e) return Object.assign({ kind: 'emissaire' }, e);

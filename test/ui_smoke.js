@@ -32,17 +32,17 @@ const errors = [];
   await win.fill('[data-k=nom]', 'OSIRIS'); await win.fill('[data-k=inb]', 'INB 40'); await win.fill('[data-k=batiment]', '635F');
   await win.click('#b-save'); await win.waitForSelector('#b-new');
   // émissaire avec 2 surveillances
-  await win.click('#b-new'); await win.fill('.modal [data-k=nom]', 'Cheminée principale'); await win.fill('.modal [data-k=repere]', 'E1'); await win.selectOption('.modal [data-k=classement]', 'EIP');
+  await win.click('#b-new'); if (await win.$('.modal [data-k=repere]')) throw new Error('champ Repère encore présent'); await win.fill('.modal [data-k=nom]', 'E1 Cheminée principale'); await win.selectOption('.modal [data-k=classement]', 'EIP');
   await win.click('.modal [data-sv-chips] >> text=PIAFF'); await win.click('.modal [data-sv-chips] >> text=Barboteur C14');
   await win.fill('.modal [data-surv=ts-piaff] [data-k=appareil]', 'PIAFF-0042');
-  await win.fill('.modal [data-surv=ts-barb-c14] [data-k=appareil]', 'HAG-7000-118');
+  await win.fill('.modal [data-surv=ts-barb-c14] [data-k=appareil]', 'HAG-7000-118'); await win.click('.modal [data-sv-chips] >> text=Barboteur H3'); await win.uncheck('.modal [data-surv=ts-barb-h3] [data-k=suivi]');
   await shot('03_emissaire');
   await win.click('.modal .btn.pri'); await win.waitForTimeout(500);
   await shot('04_emissaires');
 
   // balise avec fiche de suivi
   await win.click('.tabs button[data-t=bal]'); await win.click('#b-new'); await win.fill('.modal [data-k=nom]', 'BAL-AERO-01'); await win.fill('.modal [data-k=coefficient]', '1,25');
-  await win.check('.modal [data-k=suivi]'); await win.click('.modal [data-sv-chips] >> text=Aérosol'); await win.fill('.modal [data-surv=ts-aerosol] [data-k=debit_th]', '10');
+  if (await win.$('.modal .form [data-k=suivi]:not([data-surv] *)')) {} await win.click('.modal [data-sv-chips] >> text=Aérosol'); await win.fill('.modal [data-surv=ts-aerosol] [data-k=debit_th]', '10');
   await shot('04b_balise'); await win.click('.modal .btn.pri'); await win.waitForTimeout(500); await shot('04c_balises');
   // agent
   await win.click('#b-home'); await win.click('[data-go=agents]'); await win.click('#b-new');
@@ -53,7 +53,7 @@ const errors = [];
   await shot('05_agents');
 
   // suivi : import F7 puis saisie avec changement d'appareil
-  await win.click('#b-home'); await win.click('[data-go=suivi]'); await win.waitForSelector('#s-emis'); await shot('05b_suivi_choix'); await win.selectOption('#s-emis', { label: 'Cheminée principale (E1)' }); await win.waitForSelector('#b-imp');
+  await win.click('#b-home'); await win.click('[data-go=suivi]'); await win.waitForSelector('#s-emis'); await shot('05b_suivi_choix'); await win.selectOption('#s-emis', { label: 'E1 Cheminée principale' }); await win.waitForSelector('#b-imp'); const nbS = await win.$$eval('#s-type button', b => b.map(x => x.textContent)); console.log('surveillances en suivi :', nbS.join(', ')); if (nbS.includes('Barboteur H3')) throw new Error('Barboteur H3 non coché mais présent dans le suivi');
   await mockOpen(F7); await win.click('#b-imp');
   await win.click('.modal .tile >> text=PIAFF avec report in situ');
   await win.waitForSelector('#imp-par'); await shot('06_import_f7');

@@ -22,7 +22,7 @@ App.route('suivi', {
     if (p.emis && !emisL.some(e => e.id === p.emis)) p.emis = null;
     if (!p.emis && emisL.length === 1) p.emis = emisL[0].id;
     const emis = Ref.cibleOf(p.emis);
-    const survL = emis ? (emis.surveillances || []).filter(s => Ref.typeOf(s.type_id)) : [];
+    const survL = emis ? Ref.survsEnSuivi(emis) : [];
     if (emis && (!p.type || !survL.some(s => s.type_id === p.type))) p.type = survL[0] ? survL[0].type_id : null;
     if (!p.annee) p.annee = new Date().getFullYear();
     App.setParams(p);
@@ -33,7 +33,7 @@ App.route('suivi', {
     v.innerHTML = `<div class="wrap">
       <div class="card"><div class="form">
         <div class="fld"><label>Installation</label><select id="s-inst" data-kb="none"><option value=""></option>${Ref.inst.map(i => `<option value="${i.id}" ${i.id === p.inst ? 'selected' : ''}>${esc(i.nom)}</option>`).join('')}</select></div>
-        <div class="fld"><label>Émissaire / balise</label><select id="s-emis" data-kb="none"><option value=""></option>${[['emissaire', 'Émissaires'], ['balise', 'Balises']].map(([k, l]) => { const L = emisL.filter(e => e.kind === k); return L.length ? `<optgroup label="${l}">${L.map(e => `<option value="${e.id}" ${e.id === p.emis ? 'selected' : ''}>${esc(e.nom)}${e.repere ? ' (' + esc(e.repere) + ')' : ''}${e.numero ? ' (' + esc(e.numero) + ')' : ''}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></div>
+        <div class="fld"><label>Émissaire / balise</label><select id="s-emis" data-kb="none"><option value=""></option>${[['emissaire', 'Émissaires'], ['balise', 'Balises']].map(([k, l]) => { const L = emisL.filter(e => e.kind === k); return L.length ? `<optgroup label="${l}">${L.map(e => `<option value="${e.id}" ${e.id === p.emis ? 'selected' : ''}>${esc(e.nom)}${e.numero ? ' (' + esc(e.numero) + ')' : ''}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></div>
         <div class="fld"><label>Surveillance</label><div class="seg" id="s-type">${survL.map(s => `<button data-v="${s.type_id}" class="${s.type_id === p.type ? 'on' : ''}">${esc(Ref.typeOf(s.type_id).nom)}</button>`).join('') || '<span class="muted small" style="padding:12px">—</span>'}</div></div>
         <div class="fld"><label>Année</label><select id="s-an" data-kb="none">${[...years].sort().map(y => `<option ${y === +p.annee ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
       </div></div><div id="s-body"></div></div>`;
@@ -44,8 +44,8 @@ App.route('suivi', {
 
     const body = $('#s-body', v);
     if (!Ref.inst.length) { body.innerHTML = `<div class="empty">Aucune installation. Crée d'abord les installations et leurs émissaires (Référentiel → Installations).</div>`; return; }
-    if (!emis) { body.innerHTML = `<div class="empty">${emisL.length ? 'Choisis une installation puis un émissaire ou une balise.' : 'Aucun émissaire ni balise avec « Remplir la fiche de suivi » coché pour cette installation (Configuration → Installations).'}</div>`; return; }
-    if (!p.type) { body.innerHTML = `<div class="empty">Aucune surveillance définie pour cet élément. <button class="btn" id="go-e">Définir les surveillances</button></div>`; $('#go-e', body).onclick = () => App.go('installation', { id: emis.installation_id, tab: emis.kind === 'balise' ? 'bal' : 'emis' }); return; }
+    if (!emis) { body.innerHTML = `<div class="empty">${emisL.length ? 'Choisis une installation puis un émissaire ou une balise.' : 'Aucun moyen de surveillance avec « Remplir la fiche de suivi » coché pour cette installation (Configuration → Installations & émissaires).'}</div>`; return; }
+    if (!p.type) { body.innerHTML = `<div class="empty">Aucun moyen de surveillance avec « Remplir la fiche de suivi » coché pour cet élément. <button class="btn" id="go-e">Définir les surveillances</button></div>`; $('#go-e', body).onclick = () => App.go('installation', { id: emis.installation_id, tab: emis.kind === 'balise' ? 'bal' : 'emis' }); return; }
 
     const ctx = suiviCtx(p), prof = ctx.prof;
     const res = Calc.calcSuivi(all, prof);

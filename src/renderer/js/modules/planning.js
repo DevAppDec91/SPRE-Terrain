@@ -52,8 +52,8 @@ async function importF12() {
 
 function sendPanel(box, C, y) {
   const targets = [];
-  for (const c of Ref.cibles(null)) for (const s of (c.surveillances || [])) { const t = Ref.typeOf(s.type_id); if (t) targets.push({ c, t, key: c.id + '|' + t.id }); }
-  if (!targets.length) { box.innerHTML = `<div class="empty">Aucun émissaire ni balise avec « Remplir la fiche de suivi » coché et une surveillance définie (Configuration → Installations).</div>`; return; }
+  for (const c of Ref.cibles(null)) for (const s of Ref.survsEnSuivi(c)) targets.push({ c, t: Ref.typeOf(s.type_id), key: c.id + '|' + s.type_id });
+  if (!targets.length) { box.innerHTML = `<div class="empty">Aucun moyen de surveillance avec « Remplir la fiche de suivi » coché (Configuration → Installations & émissaires).</div>`; return; }
   const byInst = {}; targets.forEach(x => (byInst[x.c.installation_id] = byInst[x.c.installation_id] || []).push(x));
   const F = [{ k: 'du', l: 'Du', t: 'date' }, { k: 'au', l: 'Au', t: 'date' }];
   box.innerHTML = `<p class="muted" style="margin-top:0">Pour chaque fiche cochée, une ligne « date + période » est créée à chaque date de collecte (relevés à compléter ensuite sur le terrain). Les relevés déjà saisis ne sont jamais modifiés.</p>
