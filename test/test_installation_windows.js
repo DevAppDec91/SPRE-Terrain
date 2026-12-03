@@ -11,6 +11,8 @@ if (process.platform !== 'win32') { console.log('— test d\'installation Window
 
 let n = 0, fail = 0;
 const ok = (c, m) => { if (c) { n++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ ' + m); } };
+const attendre = async (cond, ms = 15000) => { const t = Date.now(); while (!cond() && Date.now() - t < ms) await new Promise(r => setTimeout(r, 250)); return cond(); };
+const lignes = f => (lire(f) || '').trim().split(/\r?\n/).filter(Boolean).length;
 const lire = f => fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null;
 
 function preparer(nom, ecritMarqueur) {
@@ -42,7 +44,7 @@ function executer(e, opts) {
     ok(lire(e.asar) === 'NOUVELLE', 'app.asar remplacé par la nouvelle version');
     ok(lire(e.bak) === 'ANCIENNE', 'copie de secours app.asar.bak conservée');
     ok(!fs.existsSync(e.neuf), 'fichier téléchargé supprimé');
-    ok((lire(e.lance) || '').trim().split(/\r?\n/).length === 1, 'application relancée une fois');
+    ok(await attendre(() => lignes(e.lance) === 1), 'application relancée une fois');
     ok((lire(e.marqueur) || '').trim() === 'ok', 'ancien marqueur effacé puis réécrit par la nouvelle version');
     ok(!fs.existsSync(r.script), 'le script s\'efface après usage');
   }
@@ -51,7 +53,7 @@ function executer(e, opts) {
     const e = preparer('echec', false);
     const r = executer(e, { pid: 999999, controles: 3 });
     ok(lire(e.asar) === 'ANCIENNE', `marqueur absent → ancienne version restaurée (${r.ms} ms)`);
-    ok((lire(e.lance) || '').trim().split(/\r?\n/).length === 2, 'application relancée après la restauration');
+    ok(await attendre(() => lignes(e.lance) === 2), 'application relancée après la restauration (lancement asynchrone)');
   }
   // 3) restauration manuelle (bouton « revenir à la version précédente »)
   {
