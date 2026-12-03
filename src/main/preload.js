@@ -12,6 +12,6 @@ contextBridge.exposeInMainWorld('api', {
   listFiles: inv('file:list'), openPath: inv('shell:open'),
   savePdf: inv('pdf:save'), print: inv('print'),
   exportDb: inv('db:exportCopy'), importDb: inv('db:importMerge'), setLogo: inv('logo:set'),
-  quit: inv('app:quit'), majEtat: inv('maj:etat'), majCheck: inv('maj:check'), majTelecharger: inv('maj:telecharger'), majFichier: inv('maj:fichier'), majInstaller: inv('maj:installer'), majRetour: inv('maj:retour'), saveModele: inv('modele:save'), createShortcut: inv('app:shortcut'), openDataDir: inv('app:openDataDir'),
+  quit: inv('app:quit'), pret: inv('app:pret'), historique: inv('db:historique'), pinDefinir: inv('pin:definir'), pinRetirer: inv('pin:retirer'), pinVerifier: inv('pin:verifier'), wifiLocalisation: inv('wifi:localisation'), majEtat: inv('maj:etat'), majCheck: inv('maj:check'), majTelecharger: inv('maj:telecharger'), majFichier: inv('maj:fichier'), majInstaller: inv('maj:installer'), majRetour: inv('maj:retour'), saveModele: inv('modele:save'), createShortcut: inv('app:shortcut'), openDataDir: inv('app:openDataDir'),
   on: (ch, fn) => { const ok = ['status', 'data-changed', 'log', 'maj-progress', 'maj-dispo']; if (!ok.includes(ch)) return; ipcRenderer.on(ch, (e, p) => fn(p)); }
 });

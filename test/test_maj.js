@@ -5,6 +5,8 @@ const { execFileSync } = require('child_process');
 const M = require('../src/main/updater');
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'spre-maj-'));
+/* clé de test (la vraie clé privée n'est jamais dans le dépôt) */
+const K = crypto.generateKeyPairSync('ed25519'), PUB = K.publicKey.export({ type: 'spki', format: 'pem' });
 
 /* app.asar minimal (format asar) contenant un package.json */
 function fauxAsar(pkg) {
@@ -15,9 +17,11 @@ function fauxAsar(pkg) {
   const head = Buffer.alloc(8); head.writeUInt32LE(4, 0); head.writeUInt32LE(hp.length, 4);
   return Buffer.concat([head, hp, data]);
 }
-function fauxZip(nom, pkg, { complet = false } = {}) {
+function fauxZip(nom, pkg, { complet = false, signe = true, cle = K.privateKey } = {}) {
   const d = path.join(tmp, 'z_' + Math.random().toString(36).slice(2)); fs.mkdirSync(path.join(d, 'SPRE_Terrain', 'resources'), { recursive: true });
-  fs.writeFileSync(path.join(d, 'SPRE_Terrain', 'resources', 'app.asar'), fauxAsar(pkg));
+  const a = fauxAsar(pkg);
+  fs.writeFileSync(path.join(d, 'SPRE_Terrain', 'resources', 'app.asar'), a);
+  if (signe) fs.writeFileSync(path.join(d, 'SPRE_Terrain', 'resources', 'app.asar.sig'), M.signer(pkg.version, a, cle));
   if (complet) fs.writeFileSync(path.join(d, 'SPRE_Terrain', 'SPRE_Terrain.exe'), 'MZ');
   const z = path.join(tmp, nom); execFileSync('zip', ['-q', '-r', z, 'SPRE_Terrain'], { cwd: d });
   return z;
@@ -29,35 +33,45 @@ const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('
   ok(M.asarPackage(fauxAsar({ name: 'spre-terrain', version: '2.0.0' })).version === '2.0.0', 'lecture du package.json dans app.asar');
   const out = path.join(tmp, 'maj');
   const z1 = fauxZip('SPRE_Terrain-1.5.1-mise-a-jour.zip', { name: 'spre-terrain', version: '1.5.1', spre: { electron: '45.6.0' } });
-  let r = await M.prepare(z1, { current: '1.5.0', electron: '45.6.0', expectedSha: sha(z1), outDir: out });
+  let r = await M.prepare(z1, { current: '1.5.0', electron: '45.6.0', expectedSha: sha(z1), outDir: out, clePublique: PUB });
   ok(r.version === '1.5.1' && r.plusRecente && fs.existsSync(r.file) && M.asarPackage(fs.readFileSync(r.file)).version === '1.5.1', 'zip de mise à jour : app.asar extrait et contrôlé');
   ok(!/\.asar$/.test(r.file), "fichier préparé sans extension .asar (non ouvert comme archive par Electron)");
-  await assert.rejects(M.prepare(z1, { current: '1.5.0', electron: '45.6.0', expectedSha: 'a'.repeat(64), outDir: out }), /SHA-256/); n++;
-  await assert.rejects(M.prepare(z1, { current: '1.5.0', electron: '46.0.0', expectedSha: null, outDir: out }), /moteur Electron 45\.6\.0/); n++;
+  await assert.rejects(M.prepare(z1, { current: '1.5.0', electron: '45.6.0', expectedSha: 'a'.repeat(64), outDir: out, clePublique: PUB }), /SHA-256/); n++;
+  await assert.rejects(M.prepare(z1, { current: '1.5.0', electron: '46.0.0', expectedSha: null, outDir: out, clePublique: PUB }), /moteur Electron 45\.6\.0/); n++;
   const z2 = fauxZip('autre.zip', { name: 'mes-taches', version: '9.0.0' });
-  await assert.rejects(M.prepare(z2, { current: '1.5.0', outDir: out }), /n'est pas une mise à jour de SPRE Terrain/); n++;
+  await assert.rejects(M.prepare(z2, { current: '1.5.0', outDir: out, clePublique: PUB }), /n'est pas une mise à jour de SPRE Terrain/); n++;
   const z3 = fauxZip('SPRE_Terrain-1.6.0-windows-x64.zip', { name: 'spre-terrain', version: '1.6.0' }, { complet: true });
-  ok((await M.prepare(z3, { current: '1.5.0', outDir: out })).version === '1.6.0', 'le zip complet est aussi accepté (app.asar extrait)');
-  fs.writeFileSync(path.join(tmp, 'pas_un_zip.zip'), 'xx'); await assert.rejects(M.prepare(path.join(tmp, 'pas_un_zip.zip'), { current: '1', outDir: out }), /zip illisible/); n++;
+  ok((await M.prepare(z3, { current: '1.5.0', outDir: out, clePublique: PUB })).version === '1.6.0', 'le zip complet est aussi accepté (app.asar extrait)');
+  // signature
+  const zns = fauxZip('ns.zip', { name: 'spre-terrain', version: '1.7.0' }, { signe: false });
+  await assert.rejects(M.prepare(zns, { current: '1.5.0', outDir: out, clePublique: PUB }), /non signée/); n++;
+  const zmk = fauxZip('mk.zip', { name: 'spre-terrain', version: '1.7.0' }, { cle: crypto.generateKeyPairSync('ed25519').privateKey });
+  await assert.rejects(M.prepare(zmk, { current: '1.5.0', outDir: out, clePublique: PUB }), /signature invalide/); n++;
+  const asar17 = fauxAsar({ name: 'spre-terrain', version: '1.7.0' });
+  ok((await M.prepare(zns, { current: '1.5.0', outDir: out, clePublique: PUB, signature: async v => M.signer(v, asar17, K.privateKey) })).version === '1.7.0', 'signature fournie à part (fichier .sig ou release) acceptée');
+  ok(!M.verifier('1.7.1', asar17, M.signer('1.7.0', asar17, K.privateKey), PUB), 'signature liée au numéro de version');
+  await assert.rejects(M.prepare(z1, { current: '1.5.0', outDir: out }), /signature invalide/); n++;   // clé de production : la clé de test n'est pas reconnue
+  fs.writeFileSync(path.join(tmp, 'pas_un_zip.zip'), 'xx'); await assert.rejects(M.prepare(path.join(tmp, 'pas_un_zip.zip'), { current: '1', outDir: out, clePublique: PUB }), /zip illisible/); n++;
 
   // dossier réseau : la version la plus haute est retenue, avec son .sha256
   const dir = path.join(tmp, 'partage'); fs.mkdirSync(dir);
   for (const v of ['1.4.0', '1.10.2', '1.9.0']) fs.copyFileSync(z1, path.join(dir, `SPRE_Terrain-${v}-mise-a-jour.zip`));
   fs.writeFileSync(path.join(dir, 'SPRE_Terrain-1.10.2-mise-a-jour.zip.sha256'), sha(z1) + '  SPRE_Terrain-1.10.2-mise-a-jour.zip');
   fs.writeFileSync(path.join(dir, 'MesTaches-9.9.9.zip'), 'x');
+  fs.writeFileSync(path.join(dir, M.nomSig('1.10.2')), 'xyz');
   const d = await M.checkDir(dir);
-  ok(d.version === '1.10.2' && d.shaChemin && d.taille > 0, 'dossier réseau : dernière version et empreinte trouvées');
+  ok(d.version === '1.10.2' && d.shaChemin && d.sigChemin && d.taille > 0, 'dossier réseau : dernière version, empreinte et signature trouvées');
   ok(await M.shaOf(null, d) === sha(z1), 'dossier réseau : empreinte lue');
 
   // GitHub : releases « spre-v* » seulement (celles de Mes Tâches sont ignorées)
   const rel = [
     { tag_name: 'v3.3.0', assets: [{ name: 'MesTaches-3.3.0-windows-x64.zip', browser_download_url: 'x' }] },
     { tag_name: 'spre-v1.4.0', assets: [{ name: 'SPRE_Terrain-1.4.0-mise-a-jour.zip', size: 5, browser_download_url: 'u140' }] },
-    { tag_name: 'spre-v1.5.0', body: 'notes', html_url: 'h', assets: [{ name: 'SPRE_Terrain-1.5.0-mise-a-jour.zip', size: 6, browser_download_url: 'u150' }, { name: 'SPRE_Terrain-1.5.0-mise-a-jour.zip.sha256', browser_download_url: 's150' }, { name: 'SPRE_Terrain-1.5.0-windows-x64.zip' }] },
+    { tag_name: 'spre-v1.5.0', body: 'notes', html_url: 'h', assets: [{ name: 'SPRE_Terrain-1.5.0-mise-a-jour.zip', size: 6, browser_download_url: 'u150' }, { name: 'SPRE_Terrain-1.5.0-mise-a-jour.zip.sha256', browser_download_url: 's150' }, { name: 'SPRE_Terrain-1.5.0-app.asar.sig', browser_download_url: 'g150' }, { name: 'SPRE_Terrain-1.5.0-windows-x64.zip' }] },
     { tag_name: 'spre-v9.0.0', draft: true, assets: [{ name: 'SPRE_Terrain-9.0.0-mise-a-jour.zip' }] }
   ];
   const g = await M.checkGithub(async () => ({ ok: true, json: async () => rel }));
-  ok(g.version === '1.5.0' && g.url === 'u150' && g.shaUrl === 's150' && g.notes === 'notes', 'GitHub : dernière release SPRE Terrain (brouillons et Mes Tâches ignorés)');
+  ok(g.version === '1.5.0' && g.url === 'u150' && g.shaUrl === 's150' && g.sigUrl === 'g150' && g.notes === 'notes', 'GitHub : dernière release SPRE Terrain (brouillons et Mes Tâches ignorés)');
 
   // téléchargement en flux avec progression
   const buf = fs.readFileSync(z1); let prog = 0;

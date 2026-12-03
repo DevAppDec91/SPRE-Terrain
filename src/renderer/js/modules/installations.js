@@ -56,12 +56,35 @@ function genPane(pane, inst, p) {
   };
   const del = $('#b-del', pane);
   if (del) del.onclick = async () => {
-    const n = Ref.emisOfInst(p.id).length;
-    if (!await UI.confirm(`Supprimer l'installation « ${esc(inst.nom)} »${n ? ` et ses ${n} émissaire(s)` : ''} ?`, { ok: 'Supprimer', danger: true })) return;
-    for (const e of Ref.emisOfInst(p.id)) await api.remove('emissaires', e.id);
-    for (const b of await api.list('balises', { where: { installation_id: p.id } })) await api.remove('balises', b.id);
-    await api.remove('installations', p.id); await Ref.load(); App.back();
+    // inventaire de tout ce qui dépend de l'installation
+    const E = Ref.emisOfInst(p.id), B = Ref.balises.filter(x => x.installation_id === p.id), ids = new Set([...E, ...B].map(x => x.id));
+    const S = (await api.list('suivi')).filter(r => ids.has(r.emissaire_id));
+    const Z = (await api.list('zonage')).filter(r => r.installation_id === p.id);
+    const Q = (await api.list('requalifs')).filter(r => ids.has(r.emissaire_id));
+    const A = Ref.agents.filter(x => (x.installations || []).includes(p.id)), G = Ref.groupes.filter(x => (x.installations || []).includes(p.id));
+    const lst = [[E.length, 'émissaire(s)'], [B.length, 'balise(s)'], [S.length, 'prélèvement(s) de suivi'], [Z.length, 'ligne(s) de zonage'], [Q.length, 'fiche(s) de requalification'], [A.length, 'affectation(s) d\'agents'], [G.length, 'groupe(s) d\'installations']].filter(x => x[0]);
+    const motif = await UI.motif(`Supprimer l'installation « ${esc(inst.nom)} »`, lst.length ? `Seront aussi supprimés : <b>${lst.map(x => x[0] + ' ' + x[1]).join(', ')}</b>. Les suppressions restent visibles dans l'historique.` : '');
+    if (!motif) return;
+    const ctx = { motif: `suppression de l'installation ${inst.nom} : ${motif}` };
+    for (const r of S) await api.remove('suivi', r.id, ctx);
+    for (const r of Q) await api.remove('requalifs', r.id, ctx);
+    for (const r of Z) await api.remove('zonage', r.id, ctx);
+    for (const e of E) await api.remove('emissaires', e.id, ctx);
+    for (const x of B) await api.remove('balises', x.id, ctx);
+    for (const x of A) await api.save('agents', { id: x.id, installations: x.installations.filter(i => i !== p.id) }, ctx);
+    for (const x of G) await api.save('groupes', { id: x.id, installations: x.installations.filter(i => i !== p.id) }, ctx);
+    await api.remove('installations', p.id, { motif }); await Ref.load(); App.fillOperators(); App.back();
   };
+}
+
+/* Suppression d'un émissaire ou d'une balise avec ses prélèvements de suivi */
+async function supprimerCible(table, c) {
+  const S = await api.list('suivi', { where: { emissaire_id: c.id } });
+  const motif = await UI.motif(`Supprimer « ${esc(c.nom)} »`, S.length ? `Ses <b>${S.length} prélèvement(s) de suivi</b> seront aussi supprimés (visibles dans l'historique).` : '');
+  if (!motif) return false;
+  for (const r of S) await api.remove('suivi', r.id, { motif: `suppression de ${c.nom} : ${motif}` });
+  await api.remove(table, c.id, { motif });
+  return true;
 }
 
 /* ---------- Émissaires ---------- */
@@ -140,7 +163,8 @@ function editEmissaire(inst, e) {
   let readSurv = null;
   const m = UI.modal({
     title: isNew ? 'Nouvel émissaire · ' + inst.nom : 'Émissaire · ' + e.nom, body, wide: true,
-    buttons: [...(isNew ? [] : [{ label: 'Supprimer', cls: 'danger', onClick: async () => { if (!await UI.confirm('Supprimer cet émissaire ? Les relevés de suivi sont conservés dans la base.', { ok: 'Supprimer', danger: true })) return false; await api.remove('emissaires', e.id); await Ref.load(); App.render(); } }]),
+    buttons: [...(isNew ? [] : [{ label: 'Historique', onClick: () => { UI.historique('emissaires', e.id, e.nom); return false; } },
+      { label: 'Supprimer', cls: 'danger', onClick: async () => { if (!await supprimerCible('emissaires', e)) return false; await Ref.load(); App.render(); } }]),
       '|', { label: 'Annuler' },
       { label: 'Enregistrer', cls: 'pri', onClick: async (mm) => {
         const val = UI.read(mm.body, F);
@@ -187,7 +211,8 @@ async function balPane(pane, inst) {
       body: `<h3 style="margin:0 0 8px">Identification</h3>${UI.form(F_ID, b)}<h3 style="margin:18px 0 8px">Coefficients</h3>${UI.form(F_K.concat(F_OLD), b)}
         <h3 style="margin:18px 0 8px">Seuils</h3>${UI.form(F_S, b)}<div style="margin-top:12px">${UI.form(F_C, b)}</div>
         <h3 style="margin:18px 0 8px">Moyens de surveillance (facultatif)</h3><p class="muted small" style="margin:-4px 0 8px">Ajoutez un moyen et cochez « Remplir la fiche de suivi » si cette balise doit avoir une fiche de suivi.</p>${survEditorHtml(b.surveillances)}`,
-      buttons: [...(isNew ? [] : [{ label: 'Supprimer', cls: 'danger', onClick: async () => { if (!await UI.confirm('Supprimer cette balise ?', { ok: 'Supprimer', danger: true })) return false; await api.remove('balises', b.id); App.render(); } }]),
+      buttons: [...(isNew ? [] : [{ label: 'Historique', onClick: () => { UI.historique('balises', b.id, b.nom); return false; } },
+        { label: 'Supprimer', cls: 'danger', onClick: async () => { if (!await supprimerCible('balises', b)) return false; await Ref.load(); App.render(); } }]),
         '|', { label: 'Annuler' }, { label: 'Enregistrer', cls: 'pri', onClick: async mm => {
           const val = UI.read(mm.body, ALL); if (!val.nom) { UI.toast('Nom obligatoire.', 'bad'); return false; }
           // X, SEXP, SLI : nombre ou texte (« Sans objet »)

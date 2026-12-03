@@ -914,12 +914,14 @@ if (!$("n-date").value) $("n-date").value = new Date().toISOString().slice(0,10)
 initLogo();
 }
 window.addEventListener('message', e => {
+  if (e.origin !== 'app://ui') return;   // seule l'application peut piloter la page
   const m = e.data || {};
-  if (m.type === 'strategie-get') e.source.postMessage({ type: 'strategie-data', data: DATA, modified: isModified() }, '*');
+  if (m.type === 'strategie-get') e.source.postMessage({ type: 'strategie-data', data: DATA, modified: isModified() }, 'app://ui');
   if (m.type === 'strategie-reset-local') { storeDel(STORE_DATA); location.reload(); }
 });
 loadRef().then(init);
 })();
 </script>
+<script src="app://ui/js/vkbd.js"></script>
 </body>
 </html>

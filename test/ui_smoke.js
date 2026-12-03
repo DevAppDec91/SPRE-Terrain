@@ -5,13 +5,14 @@ const path = require('path'), fs = require('fs'), os = require('os');
 const OUT = process.env.SHOTS || '/tmp/shots'; fs.mkdirSync(OUT, { recursive: true });
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'spre-ui-'));
 const NET = path.join(DATA, 'partage'); fs.mkdirSync(NET);
-const F7 = '/mnt/user-data/uploads/df0aa5b6-F7-SPRE-DIR-PR-006.xlsx', ZON = '/mnt/user-data/uploads/32db83d2-Zonage.xlsx';
+const FX = n => path.join(__dirname, 'fixtures', n);   // classeurs synthétiques (tools/fixtures_synthetiques.js) ; variables F7/ZON/F12/PSAC pour les vrais fichiers
+const F7 = process.env.F7 || FX('F7_synthetique.xlsx'), ZON = process.env.ZON || FX('Zonage_synthetique.xlsx'), F12 = process.env.F12 || FX('F12_synthetique.xlsx'), PSAC = process.env.PSAC || FX('Voies_synthetique.xlsx');
 const errors = [];
 (async () => {
   fs.writeFileSync(path.join(DATA, 'config.json'), JSON.stringify({ fullscreen: false, deviceName: 'TEST' }));
   const app = await electron.launch({ executablePath: require('electron'), args: [process.env.APP_PATH || path.join(__dirname, '..'), '--no-sandbox'], env: Object.assign({}, process.env, { SPRE_DATA_DIR: DATA }) });
   const win = await app.firstWindow();
-  win.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  win.on('console', m => { if (m.type() === 'error') errors.push(m.text().slice(0, 90) + ' @ ' + JSON.stringify(m.location())); });
   win.on('pageerror', e => errors.push('pageerror: ' + e.message));
   await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.setFullScreen(false); w.setSize(1280, 800); });
   const shot = async n => { await win.waitForTimeout(400); await win.screenshot({ path: path.join(OUT, n + '.png') }); };
@@ -42,7 +43,7 @@ const errors = [];
 
   // balise avec fiche de suivi
   await win.click('.tabs button[data-t=bal]'); await win.click('#b-new'); await win.fill('.modal [data-k=nom]', 'BAL-AERO-01'); if (await win.$('.modal [data-k=coefficient]')) throw new Error('ancien champ coefficient affiché'); await win.fill('.modal [data-k=type]', 'AEROSOL BG'); await win.fill('.modal [data-k=capteur]', 'CFSB'); await win.click('.modal [data-k=tcr] [data-v=Oui]'); await win.fill('.modal [data-k=rca_ref]', '1160'); await win.fill('.modal [data-k=kd]', '0,23'); await win.fill('.modal [data-k=x]', 'Sans objet'); await win.fill('.modal [data-k=s1]', '1 LDO');
-  if (await win.$('.modal .form [data-k=suivi]:not([data-surv] *)')) {} await win.click('.modal [data-sv-chips] >> text=Aérosol'); await win.fill('.modal [data-surv=ts-aerosol] [data-k=debit_th]', '10');
+  if (await win.$('.modal .form [data-k=suivi]:not([data-surv] *)')) throw new Error('coche « fiche de suivi » hors des moyens de surveillance'); await win.click('.modal [data-sv-chips] >> text=Aérosol'); await win.fill('.modal [data-surv=ts-aerosol] [data-k=debit_th]', '10');
   await shot('04b_balise'); await win.click('.modal .btn.pri'); await win.waitForTimeout(500); await shot('04c_balises');
   // plans SVG multicalques
   const PLANS = path.join(DATA, 'plans'); fs.mkdirSync(PLANS); for (const f of ['plan_inkscape.svg', 'plan_illustrator.svg']) fs.copyFileSync(path.join(__dirname, 'fixtures', f), path.join(PLANS, f));
@@ -118,7 +119,7 @@ const errors = [];
   await win.click('#b-pdf'); await win.waitForTimeout(2500);
 
   // planning F12
-  await win.click('#b-home'); await win.click('[data-go=planning]'); await mockOpen('/mnt/user-data/uploads/a463bce7-F12-SPRE-DIR-PR-006_Calendrier_2027_Surveillance__missaires_v1.xlsx');
+  await win.click('#b-home'); await win.click('[data-go=planning]'); await mockOpen(F12);
   await win.click('#pl-imp'); await win.waitForSelector('#pl-go', { timeout: 60000 }); await shot('15b_planning');
   await win.click('#pl-go'); await win.click('.modal .btn.pri'); await win.waitForSelector('#pl-res .alerts'); await shot('15c_planning_envoi');
   console.log('envoi planning :', await win.$eval('#pl-res', e => e.innerText.replace(/\s+/g, ' ').slice(0, 300)));
@@ -147,7 +148,7 @@ const errors = [];
   console.log('aperçu import :', await win.$eval('.modal .mb', e => e.innerText.replace(/\s+/g, ' ').slice(0, 200)));
   await win.click('.modal .btn.pri'); await win.waitForTimeout(800);
   // import direct de la liste PSAC (feuille BDD) dans la base de test, avec création des installations manquantes
-  await mockOpen('/mnt/user-data/uploads/83b2c4d6-Liste_des_voies_de_radioprotection_du_CEA_PSAC.xlsx'); await win.click('#cx-imp');
+  await mockOpen(PSAC); await win.click('#cx-imp');
   await win.waitForSelector('.modal >> text=Installations manquantes'); await shot('24d_psac_manquantes'); await win.click('.modal .btn.pri');
   await win.waitForSelector('.modal .mb table'); console.log('aperçu PSAC :', await win.$eval('.modal .mb', e => e.innerText.replace(/\s+/g, ' ').slice(0, 160)));
   await win.click('.modal .btn.pri'); await win.waitForTimeout(3000);

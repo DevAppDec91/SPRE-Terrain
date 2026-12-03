@@ -76,7 +76,7 @@ function editZ(r, all, inst) {
 }
 
 async function importZonage(all) {
-  const x = await api.readExcel(); if (!x) return;
+  const x = await lireExcel(); if (!x) return;
   const sh = x.sheets.find(s => s.rows.some(r => r.some(c => UI.norm(c).startsWith('n fiche zonage')))) || x.sheets[0];
   const hr = sh.rows.findIndex(r => r.some(c => UI.norm(c).startsWith('n fiche zonage')));
   const header = sh.rows[hr >= 0 ? hr : 0] || [];

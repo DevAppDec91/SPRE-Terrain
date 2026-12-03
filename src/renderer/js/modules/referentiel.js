@@ -22,7 +22,16 @@ function crudPage({ table, title, newLabel, cols, fields, searchText, sort, prep
         const m = UI.modal({
           title: isNew ? newLabel : title + ' · modification', body: UI.form(F, prepare ? prepare(row) : row), wide: F.length > 8,
           buttons: [
-            ...(isNew ? [] : [{ label: 'Supprimer', cls: 'danger', onClick: async () => { if (!await UI.confirm('Supprimer cet élément ?', { ok: 'Supprimer', danger: true })) return false; await api.remove(table, row.id); await Ref.load(); App.fillOperators(); UI.toast('Supprimé.'); App.render(); } }]),
+            ...(table === 'agents' && !isNew ? [{ label: row.pin_hash ? 'Code PIN…' : 'Définir un code PIN', onClick: () => { gererPin(row); return false; } }] : []),
+            ...(isNew ? [] : [{ label: 'Historique', onClick: () => { UI.historique(table, row.id, row.nom || ''); return false; } },
+              { label: 'Supprimer', cls: 'danger', onClick: async () => {
+              if (table === 'types_surveillance') {
+                // un type utilisé par un émissaire, une balise ou des relevés ne peut pas être supprimé
+                const u = Ref.cibles(null, false).filter(c => (c.surveillances || []).some(s => s.type_id === row.id)).length;
+                const n = (await api.list('suivi', { where: { type_id: row.id } })).length;
+                if (u || n) { UI.info('Suppression impossible', `<p>Ce type de surveillance est utilisé par ${u} émissaire(s) / balise(s) et ${n} prélèvement(s). Retirez-le d'abord des émissaires et balises concernés.</p>`); return false; }
+              }
+              if (!await UI.confirm('Supprimer cet élément ?', { ok: 'Supprimer', danger: true })) return false; await api.remove(table, row.id); await Ref.load(); App.fillOperators(); UI.toast('Supprimé.'); App.render(); } }]),
             '|', { label: 'Annuler' },
             { label: 'Enregistrer', cls: 'pri', onClick: async (mm) => {
               const val = UI.read(mm.body, F);
@@ -41,6 +50,18 @@ function crudPage({ table, title, newLabel, cols, fields, searchText, sort, prep
   };
 }
 
+/* Code PIN d'un agent : demandé quand il est choisi comme opérateur (identification pour la traçabilité) */
+async function gererPin(a) {
+  UI.modal({ title: 'Code PIN · ' + Ref.agentNom(a), body: `<p class="muted" style="margin-top:0">Le code (4 à 8 chiffres) est demandé quand cet agent est choisi comme opérateur. Il n'est jamais enregistré en clair.</p>
+    <div class="form"><div class="fld"><label for="pin-a">Nouveau code</label><input id="pin-a" type="password" inputmode="numeric" data-kb="num" maxlength="8"></div><div class="fld"><label for="pin-b">Confirmation</label><input id="pin-b" type="password" inputmode="numeric" data-kb="num" maxlength="8"></div></div>`,
+    buttons: [...(a.pin_hash ? [{ label: 'Retirer le code', cls: 'danger', onClick: async () => { await api.pinRetirer(a.id); await Ref.load(); UI.toast('Code PIN retiré.'); App.render(); } }] : []), '|', { label: 'Annuler' },
+      { label: 'Enregistrer', cls: 'pri', onClick: async mm => {
+        const x = $('#pin-a', mm.body).value.trim(), y = $('#pin-b', mm.body).value.trim();
+        if (!/^\d{4,8}$/.test(x)) { UI.toast('4 à 8 chiffres.', 'bad'); return false; }
+        if (x !== y) { UI.toast('Les deux saisies diffèrent.', 'bad'); return false; }
+        await api.pinDefinir(a.id, x); await Ref.load(); UI.toast('Code PIN enregistré.', 'ok'); App.render();
+      } }] });
+}
 const instOpts = () => Ref.inst.map(i => ({ v: i.id, l: i.nom + (i.inb ? ' (' + i.inb + ')' : '') }));
 const affect = r => [...(r.installations || []).map(id => (Ref.instOf(id) || {}).nom).filter(Boolean).map(n => `<span class="tag">${esc(n)}</span>`),
   ...(r.groupes || []).map(id => (Ref.groupes.find(g => g.id === id) || {}).nom).filter(Boolean).map(n => `<span class="tag" style="background:#e8eefc">▣ ${esc(n)}</span>`)].join('') || '<span class="muted">—</span>';
@@ -52,6 +73,7 @@ App.route('agents', crudPage({
   cols: [
     { l: 'Nom', f: r => `<b>${esc((r.nom || '').toUpperCase())}</b>` }, { l: 'Prénom', k: 'prenom' }, { l: 'Matricule', k: 'matricule' }, { l: 'Fonction', k: 'fonction' },
     { l: 'Affectations (installations / ▣ groupes)', f: affect },
+    { l: 'PIN', f: r => r.pin_hash ? '🔑' : '' },
     { l: 'Actif', f: r => r.actif === 0 || r.actif === false ? '<span class="badge b-mut">Non</span>' : '<span class="badge b-ok">Oui</span>' }
   ],
   prepare: r => Object.assign({ actif: true }, r, { actif: r.actif === undefined || r.actif === null ? true : !!r.actif }),

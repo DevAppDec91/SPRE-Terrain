@@ -121,6 +121,8 @@ function suiviTable(shown, prof) {
 function editPrelevement(ctx, all, row, p) {
   const prof = ctx.prof, isNew = !row, u = U(prof);
   row = row ? Object.assign({}, row) : { date: UI.today(), operateur: App.operatorName(), sequence: '' };
+  // ligne déjà renseignée (relevé, valeur ou biberons saisis)
+  const rempli = !isNew && (Calc.num(row.releve) !== null || Calc.num(row.valeur) !== null || (row.biberons || []).some(b => Calc.num(b) !== null) || !!row.sequence || !!row.conforme_manuel);
   const hasPrev = all.some(r => r.id !== row.id && r.date && row.date && r.date < row.date);
   const F = [{ k: 'date', l: 'Date du prélèvement', t: 'date', req: true }, { k: 'periode', l: 'Période', hint: 'Calculée automatiquement (mois + rang dans le mois) si vide' }];
   if (prof.compteur === 'aucun') {
@@ -146,14 +148,23 @@ function editPrelevement(ctx, all, row, p) {
     title: (isNew ? 'Nouveau prélèvement' : 'Prélèvement du ' + UI.date(row.date)) + ' · ' + ctx.emis.nom + ' · ' + ctx.type.nom, wide: true,
     body: UI.form(F.filter(f => !['ancien_appareil', 'ancien_final', 'nouvel_appareil', 'nouveau_initial', 'maj_appareil'].includes(f.k)), vals) +
       `<datalist id="dl-op">${Ref.agents.map(a => `<option value="${esc(Ref.agentNom(a))}">`).join('')}</datalist><h3 style="margin:16px 0 0">Résultat</h3><div id="pv"></div>`,
-    buttons: [...(isNew ? [] : [{ label: 'Supprimer', cls: 'danger', onClick: async () => { if (!await UI.confirm('Supprimer ce prélèvement ?', { ok: 'Supprimer', danger: true })) return false; await api.remove('suivi', row.id); App.render(); } }]),
+    buttons: [...(isNew ? [] : [
+        { label: 'Historique', onClick: () => { UI.historique('suivi', row.id, 'prélèvement du ' + UI.date(row.date)); return false; } },
+        { label: 'Supprimer', cls: 'danger', onClick: async () => {
+          let motif = null;
+          if (rempli) { motif = await UI.motif('Supprimer un prélèvement renseigné', 'Ce prélèvement comporte des relevés : la suppression est tracée.'); if (!motif) return false; }
+          else if (!await UI.confirm('Supprimer ce prélèvement ?', { ok: 'Supprimer', danger: true })) return false;
+          await api.remove('suivi', row.id, { motif }); App.render(); } }]),
       '|', { label: 'Annuler' }, { label: 'Enregistrer', cls: 'pri', onClick: async mm => {
         const r = collect(mm.body);
         if (!r.date) { UI.toast('Date obligatoire.', 'bad'); return false; }
         if (all.some(x => x.id !== row.id && x.date === r.date)) { if (!await UI.confirm('Un prélèvement existe déjà à cette date. Enregistrer quand même ?')) return false; }
         if (!r.periode) r.periode = Calc.periodeAuto(r.date, all.filter(x => x.id !== row.id).map(x => x.date));
         const chk = $('[data-k=maj_appareil]', mm.body);
-        await api.save('suivi', r);
+        // modification d'un prélèvement déjà renseigné : motif obligatoire (enregistrement qualité)
+        let motif = null;
+        if (rempli) { motif = await UI.motif('Modifier un prélèvement renseigné', `Prélèvement du ${UI.date(row.date)} saisi${row.operateur ? ' par ' + esc(row.operateur) : ''} : indiquez pourquoi il est modifié.`); if (!motif) return false; }
+        await api.save('suivi', r, { motif });
         if (r.changement && chk && chk.checked && r.nouvel_appareil) {
           const e = await api.get(ctx.table, ctx.emis.id);
           const sv = (e.surveillances || []).map(s => s.type_id === ctx.type.id ? Object.assign({}, s, { appareil: r.nouvel_appareil }) : s);
@@ -269,7 +280,7 @@ function parseF7Sheet(rows) {
   return out;
 }
 async function importF7(ctx, all, p) {
-  const x = await api.readExcel();
+  const x = await lireExcel();
   if (!x) return;
   const wantBarb = ctx.prof.nb_biberons > 0;
   const choose = () => new Promise(res => {

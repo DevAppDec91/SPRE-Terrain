@@ -1,7 +1,7 @@
 {
   "name": "spre-terrain",
   "productName": "SPRE Terrain",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Application tablette SPRE : suivi émissaires, requalification barboteurs, zonage, stratégie de mesure, outils radioprotection",
   "main": "src/main/main.js",
   "author": {
@@ -11,7 +11,10 @@
   "license": "UNLICENSED",
   "scripts": {
     "start": "electron .",
-    "test": "node test/test_logic.js && node test/test_maj.js",
+    "test": "node test/test_logic.js && node test/test_maj.js && node test/test_installation_windows.js",
+    "test:ui": "xvfb-run -a node test/ui_smoke.js",
+    "lint": "eslint .",
+    "fixtures": "node tools/fixtures_synthetiques.js",
     "build:win": "electron-builder --win dir --x64 --publish never",
     "prepare-embeds": "node tools/prepare_embeds.js"
   },
@@ -20,8 +23,11 @@
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "electron": "45.6.0",
     "electron-builder": "^26.0.12",
+    "eslint": "^9.39.5",
+    "globals": "^15.15.0",
     "playwright-core": "^1.65.2"
   },
   "build": {

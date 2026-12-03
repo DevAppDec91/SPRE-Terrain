@@ -47,7 +47,11 @@ input[type=date]::-webkit-calendar-picker-indicator{display:none}
 
   let target = null, mode = null, shift = false, caps = false, page = 'abc', initial = '', calView = null, yearMode = false;
 
-  function enabled() { try { return window.top.VKBD_ENABLED !== false; } catch (e) { return true; } }
+  const KB_PARAM = (() => { try { return new URLSearchParams(location.search).get('kb'); } catch (e) { return null; } })();
+  function enabled() {
+    if (KB_PARAM === '0' || window.__VKBD_OFF) return false;
+    try { return window.top.VKBD_ENABLED !== false; } catch (e) { return true; }   // page d'une autre origine : réglage passé par ?kb=
+  }
   function kindOf(el) {
     if (!el || el.disabled || el.readOnly || !el.tagName) return null;
     if (el.dataset && el.dataset.kb) return el.dataset.kb === 'none' ? null : el.dataset.kb;

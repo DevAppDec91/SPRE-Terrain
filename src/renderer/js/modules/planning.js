@@ -40,7 +40,7 @@ App.route('planning', {
 });
 
 async function importF12() {
-  const x = await api.readExcel(); if (!x) return;
+  const x = await lireExcel(); if (!x) return;
   let best = null;
   for (const s of x.sheets) { const r = Calc.parseF12(s.rows); if (!best || r.collectes.length > best.r.collectes.length) best = { s, r }; }
   if (!best || !best.r.collectes.length) return UI.info('Import impossible', `<p>Aucune colonne « date » / « collecte » trouvée dans « ${esc(x.name)} ».</p>`);

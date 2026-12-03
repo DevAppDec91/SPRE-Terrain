@@ -4,7 +4,7 @@ App.route('config', {
   title: 'Configuration', live: false,
   async render(v, p) {
     const tab = p.tab || 'inst';
-    const tabs = [['inst', 'Installations & émissaires'], ['types', 'Types de surveillance'], ['base', 'Base de données'], ['wifi', 'WiFi'], ['ui', 'Interface'], ['maj', 'Mise à jour'], ['poste', 'Poste & journal']];
+    const tabs = [['inst', 'Installations & émissaires'], ['types', 'Types de surveillance'], ['base', 'Base de données'], ['wifi', 'WiFi'], ['ui', 'Interface'], ['maj', 'Mise à jour'], ['histo', 'Historique'], ['poste', 'Poste & journal']];
     v.innerHTML = `<div class="wrap"><div class="tabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div><div id="pane"></div></div>`;
     $$('.tabs button', v).forEach(b => b.onclick = () => { App.setParams({ tab: b.dataset.t }); App.render(); });
     const pane = $('#pane', v);
@@ -19,7 +19,7 @@ App.route('config', {
       return App.routes.installations.render($('#cfg-sub', pane), {});
     }
     if (tab === 'types') { pane.innerHTML = '<div id="cfg-sub"></div>'; return App.routes.types.render($('#cfg-sub', pane), {}); }
-    ({ base: cfgBase, wifi: cfgWifi, ui: cfgUi, maj: cfgMaj, poste: cfgPoste })[tab](pane, cfg);
+    ({ base: cfgBase, wifi: cfgWifi, ui: cfgUi, maj: cfgMaj, histo: cfgHisto, poste: cfgPoste })[tab](pane, cfg);
   },
   onStatus() { const f = App._cfgPaint; if (f) f(); }
 });
@@ -44,7 +44,9 @@ function cfgBase(pane, cfg) {
       ['Dernière synchronisation', UI.dateTime(d.lastSync)],
       ['Modifications locales en attente', d.pending ? '<span class="badge b-warn">Oui</span>' : '<span class="badge b-ok">Non</span>'],
       ['Synchronisation en cours', d.syncing ? 'Oui' : 'Non'],
-      ['Message', esc(d.error || '—')]
+      ['Message', esc(d.error || '—')],
+      ['Horloge', d.horloge ? `<span class="badge b-bad">${esc(d.horloge)}</span>` : '<span class="badge b-ok">cohérente avec le serveur</span>'],
+      ['Conflits depuis le démarrage', d.conflits ? `<span class="badge b-warn">${d.conflits}</span> (voir l'onglet Historique)` : '0']
     ].map(([k, x]) => `<span>${k}</span><span>${x}</span>`).join('');
   };
   App._cfgPaint = paint; paint();
@@ -78,6 +80,9 @@ function cfgWifi(pane, cfg) {
       <div id="w-lists" style="margin-top:10px"></div></div>`;
   const paint = () => {
     const w = App.status.wifi || {};
+    $('#w-st', pane).insertAdjacentHTML && ($('#w-loc', pane) || $('#w-st', pane).insertAdjacentHTML('beforebegin', '<div id="w-loc"></div>'));
+    $('#w-loc', pane).innerHTML = w.localisation ? `<ul class="alerts"><li class="bad">Windows refuse de donner l'état du WiFi : la <b>localisation</b> est désactivée (exigence de Windows 11 24H2 pour les commandes netsh). Activez « Services de localisation » et « Autoriser les applications de bureau à accéder à votre position ». <button class="btn sm" id="w-loc-b">Ouvrir les paramètres</button></li></ul>` : '';
+    const lb = $('#w-loc-b', pane); if (lb) lb.onclick = () => api.wifiLocalisation();
     $('#w-st', pane).innerHTML = [
       ['Gestion WiFi', w.supported ? 'Windows (netsh)' : '<span class="badge b-mut">Indisponible sur ce système</span>'],
       ['Connecté', UI.yn(!!w.connected)], ['Réseau actuel', esc(w.ssid || '—')], ['Signal', w.signal ? w.signal + ' %' : '—'],
@@ -128,7 +133,7 @@ async function cfgPoste(pane, cfg) {
 /* ---------- Import / export de la configuration (modèle Excel) ---------- */
 function refData() { return { inst: Ref.inst, emis: Ref.emis, balises: Ref.balises, agents: Ref.agents, groupes: Ref.groupes, types: Ref.types }; }
 async function importConfig() {
-  const x = await api.readExcel(); if (!x) return;
+  const x = await lireExcel(); if (!x) return;
   await Ref.load();
   const r0 = ConfImport.plan(x.sheets, refData(), () => crypto.randomUUID());
   // installations absentes (ex. fichier PSAC importé tel quel) : proposer de les créer
@@ -205,4 +210,19 @@ async function cfgMaj(pane, cfg) {
   const back = $('#mj-back', pane);
   if (back) back.onclick = async () => { if (!await UI.confirm(`Revenir à la version ${esc(e.precedente)} et redémarrer ?`, { ok: 'Revenir et redémarrer', danger: true })) return; const x = await api.majRetour(); if (!x.ok) UI.info('Retour impossible', `<p>${esc(x.msg)}</p>`); };
   App._cfgPaint = null;
+}
+
+/* ---------- Historique des modifications (traçabilité) ---------- */
+async function cfgHisto(pane) {
+  pane.innerHTML = `<div class="bar"><select id="h-t" data-kb="none" style="max-width:260px"><option value="">Toutes les données</option>${Object.entries(UI.LIB_TABLES).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select>
+    <select id="h-a" data-kb="none" style="max-width:220px"><option value="">Toutes les actions</option><option value="création">Créations</option><option value="modification">Modifications</option><option value="suppression">Suppressions</option><option value="conflit">Conflits de synchronisation</option></select>
+    <input type="text" id="h-q" placeholder="Rechercher (opérateur, motif, valeur…)" style="max-width:320px"><span class="sp"></span><button class="btn" id="h-xl">Export Excel</button></div><div id="h-l"></div>`;
+  let L = [];
+  const load = async () => { L = await api.historique({ table: $('#h-t', pane).value || undefined, action: $('#h-a', pane).value || undefined, limite: 1500 }); paint(); };
+  const paint = () => { const q = UI.norm($('#h-q', pane).value); $('#h-l', pane).innerHTML = UI.histoTable(L.filter(h => !q || UI.norm([h.auteur, h.motif, h.poste, JSON.stringify(h.avant), JSON.stringify(h.apres)].join(' ')).includes(q)).slice(0, 500)); };
+  $('#h-t', pane).onchange = load; $('#h-a', pane).onchange = load; $('#h-q', pane).oninput = paint;
+  $('#h-xl', pane).onclick = () => api.writeExcel('Historique_SPRE_Terrain_' + UI.today() + '.xlsx', [{ name: 'Historique', cols: [20, 14, 18, 22, 12, 40, 60, 60],
+    rows: [['Date', 'Action', 'Données', 'Opérateur', 'Poste', 'Motif', 'Avant', 'Après'], ...L.map(h => [UI.dateTime(h.updated_at), h.action, UI.LIB_TABLES[h.table_nom] || h.table_nom, h.auteur || '', h.poste || '', h.motif || '', JSON.stringify(h.avant || {}), JSON.stringify(h.apres || {})])] }]);
+  App._cfgPaint = null;
+  load();
 }

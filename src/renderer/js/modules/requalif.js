@@ -35,6 +35,7 @@ App.route('requalifs', {
         { l: 'Date', f: r => `<b>${UI.date(r.date)}</b>` }, { l: 'Appareil', f: r => esc(r.appareil === 'MARC' ? 'MARC 7000 (H3)' : r.appareil === 'HAG' ? 'HAG 7000 (C14)' : r.appareil || '') },
         { l: 'N° de série', k: 'numero_serie' }, { l: 'Émissaire', f: r => esc((r.donnees || {}).emissaire_txt || '') }, { l: 'Bâtiment / INB', f: r => esc([(r.donnees || {}).batiment, (r.donnees || {}).inb].filter(Boolean).join(' · ')) },
         { l: 'Opérateur', f: r => esc((((r.donnees || {}).sign || {}).operateur || {}).nom || '') },
+        { l: 'Validée', f: r => +r.verrouille ? '<span class="badge b-ok">🔒 Oui</span>' : '<span class="badge b-mut">Non</span>' },
         { l: 'État final', f: r => r.etat_final === 'Oui' ? '<span class="badge b-ok">Opérationnel</span>' : r.etat_final === 'Non' ? '<span class="badge b-bad">Non opérationnel</span>' : '<span class="badge b-warn">En cours</span>' }
       ], R, { click: true, empty: L.length ? 'Aucun résultat.' : 'Aucune fiche de requalification.' });
       $$('#lst tr.click', v).forEach(tr => tr.onclick = () => App.go('requalif', { id: R[+tr.dataset.i].id }));
@@ -50,6 +51,7 @@ App.route('requalif', {
     const d = Object.assign({ checks: {}, obs: {}, sign: {} }, rec ? rec.donnees : {});
     if (!rec) { d.date = UI.today(); d.sign = { operateur: { date: UI.today(), nom: App.operatorName() } }; }
     const r = rec || {};
+    const verrou = !!(rec && +rec.verrouille);   // fiche validée : lecture seule
     // émissaires équipés d'un barboteur
     const barbTypes = Ref.types.filter(t => ((t.profil || {}).nb_biberons || 0) > 0).map(t => t.id);
     const emisOpts = Ref.emis.filter(e => (e.surveillances || []).some(s => barbTypes.includes(s.type_id)))
@@ -78,7 +80,8 @@ App.route('requalif', {
         ${F11_SIGN.map(([k, l]) => { const s = d.sign[k] || {}; return `<tr data-sig="${k}"><td><b>${esc(l)}</b></td><td><input type="date" data-k="s_${k}_date" value="${esc(s.date || '')}"></td><td><input type="text" data-k="s_${k}_nom" value="${esc(s.nom || '')}" list="dl-ag"></td><td><input type="text" data-k="s_${k}_fonction" value="${esc(s.fonction || '')}"></td>
           <td><canvas class="sig" data-sigc="${k}"></canvas><button type="button" class="btn sm" data-clr="${k}" style="margin-top:4px">Effacer</button></td></tr>`; }).join('')}
         </tbody></table></div><datalist id="dl-ag">${Ref.agents.map(a => `<option value="${esc(Ref.agentNom(a))}">`).join('')}</datalist></div>
-      <div class="bar">${p.id ? '<button class="btn danger" id="b-del">Supprimer</button>' : ''}<span class="sp"></span><button class="btn" id="b-pdf">PDF</button><button class="btn pri" id="b-save">Enregistrer</button></div></div>`;
+      <div class="bar">${p.id && !verrou ? '<button class="btn danger" id="b-del">Supprimer</button>' : ''}${p.id ? '<button class="btn" id="b-histo">Historique</button>' : ''}<span class="sp"></span>
+        ${verrou ? '<button class="btn danger" id="b-unlock">Déverrouiller pour correction</button>' : '<button class="btn" id="b-valid">Valider et verrouiller</button>'}<button class="btn" id="b-pdf">PDF</button><button class="btn pri" id="b-save"${verrou ? ' style="display:none"' : ''}">Enregistrer</button></div></div>`;
     const pads = {};
     $$('canvas[data-sigc]', v).forEach(c => pads[c.dataset.sigc] = UI.signature(c, (d.sign[c.dataset.sigc] || {}).visa));
     $$('[data-clr]', v).forEach(b => b.onclick = () => pads[b.dataset.clr].clear());
@@ -117,18 +120,54 @@ App.route('requalif', {
       $('#ef-warn', v).innerHTML = w;
       return { c, nonRemp, non, eip };
     }
-    fillFromEmis(); check();
+    if (!verrou) fillFromEmis();
+    check();
+    if (verrou) {
+      // fiche validée : tous les champs en lecture seule, visas figés
+      v.querySelector('.wrap').insertAdjacentHTML('afterbegin', `<ul class="alerts"><li class="ok">Fiche validée et verrouillée${(d.validation || {}).par ? ' par ' + esc(d.validation.par) : ''}${(d.validation || {}).le ? ' le ' + UI.dateTime(d.validation.le) : ''}. Toute correction passe par « Déverrouiller pour correction » (motif conservé dans l'historique).</li></ul>`);
+      $$('input, textarea, select', v).forEach(e => { e.disabled = true; });
+      $$('.seg button, [data-clr]', v).forEach(e => { e.disabled = true; e.style.pointerEvents = 'none'; });
+      $$('canvas.sig', v).forEach(c => { c.style.pointerEvents = 'none'; });
+    }
+    let motifCorrection = p.motif || null;   // motif saisi au déverrouillage, repris à l'enregistrement
     $('#b-save', v).onclick = async () => {
       const { c, nonRemp } = check();
       if (!c.date) return UI.toast("Date d'intervention obligatoire.", 'bad');
       if (c.etat_final && nonRemp && !await UI.confirm(`${nonRemp} point(s) ne sont pas renseignés. Enregistrer quand même ?`)) return;
-      const s = await api.save('requalifs', c);
+      if (rec && (rec.donnees || {}).validation && !motifCorrection) { motifCorrection = await UI.motif('Corriger une fiche déjà validée', ''); if (!motifCorrection) return; }
+      c.donnees.validation = (rec && rec.donnees && rec.donnees.validation) || undefined;
+      const s = await api.save('requalifs', c, { motif: motifCorrection });
       App.dirty = false; UI.toast('Fiche enregistrée.', 'ok');
       App.cur.params = { id: s.id }; App.render();
     };
+    const bv = $('#b-valid', v);
+    if (bv) bv.onclick = async () => {
+      const { c, nonRemp, eip } = check();
+      const sg = c.donnees.sign, manque = [];
+      if (!c.date) manque.push("date d'intervention");
+      if (nonRemp) manque.push(nonRemp + ' point(s) de contrôle');
+      if (!c.etat_final) manque.push('état final');
+      if (!sg.operateur.nom || !sg.operateur.visa) manque.push("nom et visa de l'opérateur");
+      const v2 = eip ? sg.controleur : sg.verificateur;
+      if (!v2.nom || !v2.visa) manque.push(eip ? 'nom et visa du contrôleur technique (matériel EIP)' : 'nom et visa du vérificateur');
+      if (manque.length) return UI.info('Validation impossible', `<p>À compléter avant de valider :</p><ul>${manque.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`);
+      if (!await UI.confirm('Valider et verrouiller cette fiche ? Elle ne sera plus modifiable sans motif tracé.', { ok: 'Valider et verrouiller' })) return;
+      c.verrouille = 1; c.donnees.validation = { par: App.operatorName() || sg.operateur.nom, le: new Date().toISOString() };
+      const s = await api.save('requalifs', c, { motif: 'validation de la fiche' });
+      UI.toast('Fiche validée et verrouillée.', 'ok'); App.cur.params = { id: s.id }; App.render();
+    };
+    const bu = $('#b-unlock', v);
+    if (bu) bu.onclick = async () => {
+      const m = await UI.motif('Déverrouiller la fiche pour correction', 'La fiche redevient modifiable. Le motif est conservé dans l\'historique.');
+      if (!m) return;
+      await api.save('requalifs', { id: rec.id, verrouille: 0 }, { motif: 'déverrouillage : ' + m });
+      App.cur.params = { id: rec.id, motif: m }; App.render();
+    };
+    const bh = $('#b-histo', v);
+    if (bh) bh.onclick = () => UI.historique('requalifs', p.id, 'fiche de requalification');
     $('#b-pdf', v).onclick = async () => { const { c } = check(); pdfF11(c); };
     const del = $('#b-del', v);
-    if (del) del.onclick = async () => { if (!await UI.confirm('Supprimer cette fiche ?', { ok: 'Supprimer', danger: true })) return; await api.remove('requalifs', p.id); App.back(); };
+    if (del) del.onclick = async () => { const m = await UI.motif('Supprimer la fiche de requalification', ''); if (!m) return; await api.remove('requalifs', p.id, { motif: m }); App.back(); };
   }
 });
 

@@ -36,6 +36,8 @@ function parseInterfaces(out) {
   }
   return res;
 }
+/* Windows 11 24H2 : sans l'autorisation de localisation, netsh wlan refuse de lire les informations WiFi */
+function localisationRequise(out) { return /(location|localisation|emplacement)/i.test(out) && /(permission|autorisation|acc[eè]s)/i.test(out); }
 function parseNetworks(out) {
   const list = [];
   const re = /^\s*SSID\s+\d+\s*:\s*(.*)$/gm; let m;
@@ -55,6 +57,7 @@ class Wifi {
     this.auto = opts.auto !== false;
     this.onStatus = opts.onStatus || (() => {});
     this.log = opts.log || (() => {});
+    this.reseauOk = opts.reseauOk || (() => false);   // base réseau joignable : la tablette est donc connectée
     this.status = { supported: IS_WIN, connected: false, ssid: null, signal: null, target: this.target, onTarget: false, visible: [], profiles: [], lastAttempt: null, message: IS_WIN ? '' : 'Gestion WiFi disponible uniquement sous Windows.' };
     this._timer = null; this._busy = false; this._fails = 0;
   }
@@ -70,12 +73,14 @@ class Wifi {
   async refreshInterface() {
     const r = await run('netsh wlan show interfaces');
     Object.assign(this.status, parseInterfaces(r.out));
+    this.status.localisation = localisationRequise(r.out);
     this.status.onTarget = this.status.connected && this.status.ssid === this.target;
     return this.status;
   }
   async scan() {
     const r = await run('netsh wlan show networks');
     this.status.visible = parseNetworks(r.out);
+    if (localisationRequise(r.out)) this.status.localisation = true;
     const p = await run('netsh wlan show profiles');
     this.status.profiles = parseProfiles(p.out);
     this._emit();
@@ -100,7 +105,9 @@ class Wifi {
       if (this.status.onTarget) { this._fails = 0; this.status.message = `Connecté à « ${this.target} ».`; }
       else if (this.auto) {
         await this.scan();
-        if (this.status.visible.includes(this.target)) {
+        if (this.status.localisation) this.status.message = "Windows refuse la lecture des réseaux WiFi : activer la localisation (Paramètres → Confidentialité et sécurité → Localisation, y compris « Autoriser les applications de bureau »). Tentatives de connexion maintenues.";
+        if (this.status.localisation && this.reseauOk()) { /* état WiFi illisible mais réseau joignable : ne pas déranger la connexion */ }
+        else if (this.status.visible.includes(this.target) || this.status.localisation) {
           // espacement progressif des tentatives si échecs répétés (15 s → 2 min)
           const wait = Math.min(8, Math.pow(2, this._fails)) - 1;
           if (this._skip > 0) this._skip--;
@@ -118,4 +125,4 @@ class Wifi {
   _emit() { this.onStatus(Object.assign({}, this.status)); }
 }
 
-module.exports = { Wifi, parseInterfaces, parseNetworks, parseProfiles };
+module.exports = { Wifi, parseInterfaces, parseNetworks, parseProfiles, localisationRequise };

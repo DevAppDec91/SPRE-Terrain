@@ -57,6 +57,8 @@ const SvgPlan = (() => {
     let txt;
     try { const r = await fetch('app://plan/?p=' + encodeURIComponent(file.path)); if (!r.ok) throw new Error('accès refusé'); txt = await r.text(); }
     catch (e) { return UI.toast('Lecture du plan impossible : ' + e.message, 'bad'); }
+    // attributs de gestion d'événements retirés avant même l'analyse du fichier (puis nettoyage complet du document)
+    txt = txt.replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*')/gi, '');
     const doc = new DOMParser().parseFromString(txt, 'image/svg+xml');
     const svg = doc.documentElement;
     if (doc.querySelector('parsererror') || svg.tagName.toLowerCase() !== 'svg') return UI.toast('Fichier SVG illisible.', 'bad');

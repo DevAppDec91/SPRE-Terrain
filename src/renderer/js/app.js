@@ -22,13 +22,24 @@ const App = {
     };
     $('#st-wifi').onclick = () => this.go('config', { tab: 'wifi' });
     $('#st-db').onclick = () => this.go('config', { tab: 'base' });
-    $('#op-sel').onchange = async e => { this.config = await api.setConfig({ operateur: e.target.value }); UI.toast('Opérateur : ' + (this.operatorName() || 'aucun')); };
+    $('#op-sel').onchange = async e => {
+      const id = e.target.value, a = Ref.agentOf(id);
+      let pin = null;
+      if (a && a.pin_hash) { pin = await UI.pin('Code PIN de ' + Ref.agentNom(a)); if (pin === null) { e.target.value = this.config.operateur || ''; return; } }
+      try { this.config = await api.setConfig({ operateur: id }, pin); UI.toast('Opérateur : ' + (this.operatorName() || 'aucun')); }
+      catch (err) { e.target.value = this.config.operateur || ''; UI.toast(String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'bad'); }
+    };
+    // toute saisie dans la page en cours la protège d'un rafraîchissement par la synchronisation
+    const view = $('#view');
+    view.addEventListener('input', () => { this.dirty = true; });
+    view.addEventListener('click', e => { if (e.target.closest('.chips .c, .seg button, input[type=checkbox]')) this.dirty = true; });
     api.on('status', p => { Object.assign(this.status, p); this.paintStatus(); if (this.cur && this.routes[this.cur.name].onStatus) this.routes[this.cur.name].onStatus(this.status); });
     api.on('data-changed', () => this.onDataChanged());
     api.on('maj-progress', p => { if (this._majProgress) this._majProgress(p); });
     api.on('maj-dispo', r => { this.majDispo = r.dispo.version; UI.toast(`Mise à jour ${r.dispo.version} disponible : Configuration → Mise à jour.`, '', 8000); if (this.cur && this.cur.name === 'home') this.render(); });
     this.paintStatus();
     this.go('home');
+    api.pret();   // marqueur « démarrage réussi » (contrôle après une mise à jour)
   },
 
   operatorName() { return Ref.agentNom(Ref.agentOf(this.config.operateur)); },
@@ -60,6 +71,7 @@ const App = {
   async render() {
     const r = this.routes[this.cur.name], main = $('#view');
     main.className = r.full ? 'full' : '';
+    this.dirty = false;
     main.scrollTop = 0;
     // conteneur neuf à chaque affichage : aucun écouteur ne survit d'une page à l'autre
     main.innerHTML = ''; const v = document.createElement('div'); v.className = 'view-in'; main.appendChild(v);
@@ -82,6 +94,8 @@ const App = {
     const net = d.mode === 'reseau';
     cd.className = 'chip-st ' + (d.syncing ? 'syncing ' : '') + (!d.netPath ? 'warn' : net ? (d.pending ? 'warn' : 'ok') : 'bad');
     $('.txt', cd).textContent = !d.netPath ? 'Base locale' : net ? (d.pending ? 'Réseau · envoi…' : 'Réseau') : `Local${d.pending ? ' · modifs en attente' : ''}`;
-    cd.title = (d.error || '') + (d.lastSync ? '\nDernière synchro : ' + UI.dateTime(d.lastSync) : '');
+    cd.title = (d.error || '') + (d.lastSync ? '\nDernière synchro : ' + UI.dateTime(d.lastSync) : '') + (d.horloge ? '\n' + d.horloge : '');
+    if (d.horloge && !this._horlogeVue) { this._horlogeVue = true; UI.toast(d.horloge, 'bad', 10000); }
+    if (d.conflits && d.conflits !== this._conflitsVus) { this._conflitsVus = d.conflits; UI.toast(`${d.conflits} conflit(s) de synchronisation : versions écartées conservées (Configuration → Historique).`, 'bad', 8000); }
   }
 };

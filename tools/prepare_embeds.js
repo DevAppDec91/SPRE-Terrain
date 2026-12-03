@@ -11,8 +11,12 @@ function rep(s, a, b) { const n = s.split(a).length - 1; if (n !== 1) throw new 
 
 /* ---- Radioprotection ---- */
 let rp = fs.readFileSync(R('sources/Radioprotection_v1-16.html'), 'utf8');
-const rpPatch = `<script>
-/* SPRE Terrain : ouverture directe d'un outil (?outil=t-xxx), en-tête et onglets masqués */
+const rpPatch = `<script src="app://ui/js/vkbd.js"></script>
+<script>
+/* SPRE Terrain : page servie par app://embed (origine distincte de l'application, sans accès à son API).
+   Changement d'outil demandé par l'application : message { type: 'outil', id } */
+window.addEventListener('message',function(e){if(e.origin!=='app://ui')return;var m=e.data||{};if(m.type==='outil'&&document.getElementById(m.id)){try{tab(m.id)}catch(x){}}});
+/* ouverture directe d'un outil (?outil=t-xxx), en-tête et onglets masqués */
 (function(){var q=new URLSearchParams(location.search),o=q.get('outil');if(!o||!document.getElementById(o))return;
 var st=document.createElement('style');
 st.textContent='header,nav#tabs{display:none!important}body{padding-bottom:12px!important}main{padding-top:6px}';
@@ -32,9 +36,11 @@ let st = fs.readFileSync(R('sources/strategie_mesure_v2.5.html'), 'utf8');
 st = st.replace(/<link rel="preconnect"[^>]*>\s*/g, '').replace(/<link href="https:\/\/fonts\.googleapis\.com[^>]*>\s*/g, '');
 st = rep(st, '<p class="note"><b>Données partagées par tous les utilisateurs :</b>',
   '<p class="note"><b>SPRE Terrain :</b> les données de référence sont celles de la base de l\'application (partagée entre tablettes via la base réseau). Pour publier tes modifications à tous les utilisateurs, utilise le bouton « Enregistrer dans la base » de la barre au-dessus ; pour charger un fichier JSON, « Importer un JSON dans la base ».</p>\n      <p class="note" style="display:none"><b>Données partagées par tous les utilisateurs :</b>');
+st = rep(st, '</body>', '<script src="app://ui/js/vkbd.js"></script>\n</body>');
 st = rep(st, 'loadRef().then(init);', `window.addEventListener('message', e => {
+  if (e.origin !== 'app://ui') return;   // seule l'application peut piloter la page
   const m = e.data || {};
-  if (m.type === 'strategie-get') e.source.postMessage({ type: 'strategie-data', data: DATA, modified: isModified() }, '*');
+  if (m.type === 'strategie-get') e.source.postMessage({ type: 'strategie-data', data: DATA, modified: isModified() }, 'app://ui');
   if (m.type === 'strategie-reset-local') { storeDel(STORE_DATA); location.reload(); }
 });
 loadRef().then(init);`);

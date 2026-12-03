@@ -1,5 +1,7 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, protocol, net, dialog, shell, Menu, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, protocol, net, dialog, shell, Menu, screen, utilityProcess } = require('electron');
+// une seule instance : la seconde s'arrête avant de toucher aux fichiers de données
+if (!app.requestSingleInstanceLock()) { app.exit(0); process.exit(0); }
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -57,7 +59,10 @@ const LOG = [];
 function log(msg) {
   const line = new Date().toLocaleString('fr-FR') + ' · ' + msg;
   LOG.push(line); if (LOG.length > 300) LOG.shift();
-  try { fs.appendFileSync(LOG_FILE, line + os.EOL); } catch (e) {}
+  try {
+    if (fs.existsSync(LOG_FILE) && fs.statSync(LOG_FILE).size > 2 * 1048576) fs.renameSync(LOG_FILE, LOG_FILE + '.1');   // rotation à 2 Mo
+    fs.appendFileSync(LOG_FILE, line + os.EOL);
+  } catch (e) {}
   send('log', line);
 }
 
@@ -65,22 +70,31 @@ function log(msg) {
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
 
 function inside(base, p) { const r = path.relative(base, p); return r && !r.startsWith('..') && !path.isAbsolute(r); }
+/* répertoires de plans déclarés pour les installations */
+function dossiersPlans() { return store.list('installations').map(i => i.rep_plans).filter(Boolean).map(d => path.resolve(d)); }
+function dansPlans(f) { return dossiersPlans().some(d => inside(d, f) || d === f); }
+/* fichiers produits par l'application pendant la session (PDF, Excel, modèles…) : seuls fichiers ouvrables hors plans */
+const PRODUITS = new Set();
+const EXECUTABLES = /\.(exe|com|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|msi|msp|scr|hta|cpl|lnk|url|jar|reg|pif|appref-ms)$/i;
 
 function registerProtocol() {
   protocol.handle('app', async (req) => {
     const u = new URL(req.url);
     const rel = decodeURIComponent(u.pathname).replace(/^\/+/, '');
-    if (u.host === 'ui') {
-      if (rel === 'embed/strategie_mesure_donnees.json') {
+    if (u.host === 'embed') {
+      // pages intégrées (Radioprotection, Stratégie) : origine distincte de app://ui, sans accès à l'API de l'application
+      if (rel === 'strategie_mesure_donnees.json') {
         const d = store.getParam('strategie_data', null);
         if (!d) return new Response('absent', { status: 404 });
         return new Response(JSON.stringify(d), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
       }
-      if (rel === 'embed/logo_cea.png') {
-        const f = path.join(DATA_DIR, 'logo.png');
-        if (fs.existsSync(f)) return net.fetch(pathToFileURL(f).toString());
-        return new Response('', { status: 404 });
-      }
+      if (rel === 'logo_cea.png') { const f = path.join(DATA_DIR, 'logo.png'); return fs.existsSync(f) ? net.fetch(pathToFileURL(f).toString()) : new Response(null, { status: 204 }); }
+      const f = path.join(UI, 'embed', rel);
+      if (!inside(path.join(UI, 'embed'), f) || !fs.existsSync(f)) return new Response('Introuvable', { status: 404 });
+      return net.fetch(pathToFileURL(f).toString());
+    }
+    if (u.host === 'ui') {
+      if (rel.startsWith('embed/')) return new Response('', { status: 404 });   // servies par app://embed
       const f = path.join(UI, rel || 'index.html');
       if (!inside(UI, f) || !fs.existsSync(f)) return new Response('Introuvable', { status: 404 });
       return net.fetch(pathToFileURL(f).toString());
@@ -93,9 +107,8 @@ function registerProtocol() {
     if (u.host === 'plan') {
       // fichiers de plans : uniquement dans les répertoires de plans déclarés pour les installations
       const p = u.searchParams.get('p') || '';
-      const dirs = store.list('installations').map(i => i.rep_plans).filter(Boolean).map(d => path.resolve(d));
       const f = path.resolve(p);
-      if (!dirs.some(d => inside(d, f) || d === f) || !fs.existsSync(f)) return new Response('Accès refusé', { status: 403 });
+      if (!dansPlans(f) || !fs.existsSync(f)) return new Response('Accès refusé', { status: 403 });
       return net.fetch(pathToFileURL(f).toString());
     }
     return new Response('', { status: 404 });
@@ -112,10 +125,11 @@ const store = new Store({
   netPath: CONFIG.netDbPath,
   onStatus: s => { lastDb = s; send('status', { db: s }); },
   onData: () => send('data-changed', {}),
-  log
+  log,
+  auteur: () => { try { const a = CONFIG.operateur ? store.get('agents', CONFIG.operateur) : null; return a ? `${String(a.nom || '').toUpperCase()} ${a.prenom || ''}`.trim() : ''; } catch (e) { return ''; } }
 });
 const wifi = new Wifi({
-  ssid: CONFIG.wifiSsid, auto: CONFIG.wifiAuto, log,
+  ssid: CONFIG.wifiSsid, auto: CONFIG.wifiAuto, log, reseauOk: () => store.status.reachable,
   onStatus: s => {
     const prev = lastWifi; lastWifi = s; send('status', { wifi: s });
     // le WiFi revient : on vérifie tout de suite l'accès à la base réseau
@@ -153,18 +167,41 @@ function h(ch, fn) { ipcMain.handle(ch, async (e, ...a) => { try { return await 
 
 h('db:list', (t, o) => store.list(t, o));
 h('db:get', (t, id) => store.get(t, id));
-h('db:save', (t, o) => store.save(t, o));
-h('db:saveMany', (t, l) => store.saveMany(t, l));
-h('db:remove', (t, id) => store.remove(t, id));
+h('db:save', (t, o, ctx) => store.save(t, o, ctx));
+h('db:saveMany', (t, l, ctx) => store.saveMany(t, l, ctx));
+h('db:remove', (t, id, ctx) => store.remove(t, id, ctx));
+h('db:historique', (o) => store.historique(o));
+/* code PIN des opérateurs : dérivation lente (PBKDF2), sel = identifiant de l'agent */
+const crypto = require('crypto');
+const pinHash = (id, pin) => 'pbkdf2$' + crypto.pbkdf2Sync(String(pin), 'spre-terrain:' + id, 120000, 32, 'sha256').toString('hex');
+h('pin:definir', (id, pin) => {
+  if (!/^\d{4,8}$/.test(String(pin || ''))) throw new Error('le code PIN doit comporter 4 à 8 chiffres');
+  store.save('agents', { id, pin_hash: pinHash(id, pin) }, { motif: 'code PIN défini' }); return true;
+});
+h('pin:retirer', (id) => { store.save('agents', { id, pin_hash: null }, { motif: 'code PIN retiré' }); return true; });
+h('pin:verifier', (id, pin) => {
+  const a = store.get('agents', id); if (!a) return false;
+  const ok = !a.pin_hash || crypto.timingSafeEqual(Buffer.from(a.pin_hash), Buffer.from(pinHash(id, pin)));
+  if (!ok) log(`Code PIN erroné pour ${a.nom} ${a.prenom}.`);
+  return ok;
+});
 h('param:get', (k, d) => store.getParam(k, d));
 h('param:set', (k, v) => store.setParam(k, v));
 h('sync:now', () => store.status.reachable || CONFIG.netDbPath ? store.sync('manuelle') : { ok: false, msg: 'Aucun emplacement réseau configuré.' });
 h('net:check', () => store.check());
 h('status:get', () => ({ db: lastDb || store.status, wifi: lastWifi || wifi.status, config: CONFIG, dataDir: DATA_DIR, version: app.getVersion(), log: LOG.slice(-100) }));
 h('config:get', () => CONFIG);
-h('config:set', async (patch) => {
+const CONFIG_MODIFIABLE = ['deviceName', 'netDbPath', 'syncIntervalSec', 'wifiSsid', 'wifiAuto', 'vkbd', 'vkbdLayout', 'fullscreen', 'zoom', 'operateur', 'majSource', 'majDossier', 'majAuto'];
+h('config:set', async (patch, pin) => {
   const before = Object.assign({}, CONFIG);
-  Object.assign(CONFIG, patch || {}); saveConfig();
+  patch = Object.fromEntries(Object.entries(patch || {}).filter(([k]) => CONFIG_MODIFIABLE.includes(k)));
+  if (patch.operateur) {
+    const a = store.get('agents', patch.operateur);
+    if (!a) throw new Error('agent inconnu');
+    if (a.pin_hash && !crypto.timingSafeEqual(Buffer.from(a.pin_hash), Buffer.from(pinHash(a.id, pin || '')))) throw new Error('code PIN incorrect');
+    log(`Opérateur : ${String(a.nom).toUpperCase()} ${a.prenom}.`);
+  }
+  Object.assign(CONFIG, patch); saveConfig();
   if (patch.netDbPath !== undefined && patch.netDbPath !== before.netDbPath) { log('Emplacement de la base réseau : ' + (CONFIG.netDbPath || '(aucun)')); await store.setNetPath(CONFIG.netDbPath); }
   if (patch.wifiSsid !== undefined || patch.wifiAuto !== undefined) wifi.configure({ ssid: CONFIG.wifiSsid, auto: CONFIG.wifiAuto });
   if (patch.syncIntervalSec !== undefined) startLoops();
@@ -188,6 +225,7 @@ h('net:test', async (p) => {
 h('wifi:scan', () => wifi.scan());
 h('wifi:connect', (s) => wifi.connect(s));
 h('wifi:tick', () => wifi.tick());
+h('wifi:localisation', () => shell.openExternal('ms-settings:privacy-location'));
 
 h('dialog:openFile', async (opts = {}) => {
   const r = await dialog.showOpenDialog(win, { title: opts.title, properties: ['openFile'], filters: opts.filters });
@@ -202,24 +240,28 @@ h('dialog:saveFile', async (opts = {}) => {
   return r.canceled ? null : r.filePath;
 });
 
-h('excel:read', async (file) => {
-  if (!file) {
-    const r = await dialog.showOpenDialog(win, { title: 'Importer un fichier Excel', properties: ['openFile'], filters: [{ name: 'Excel', extensions: ['xlsx', 'xlsm', 'xls', 'csv'] }] });
-    if (r.canceled) return null; file = r.filePaths[0];
-  }
-  return readExcel(file);
+/* Lecture / écriture Excel dans un processus isolé et limité dans le temps */
+function excelIsole(msg, delai = 60000) {
+  return new Promise((resolve, reject) => {
+    const child = utilityProcess.fork(path.join(__dirname, 'excel_worker.js'), [], { serviceName: 'SPRE Terrain - Excel' });
+    const t = setTimeout(() => { child.kill(); reject(new Error('lecture du fichier Excel trop longue (arrêtée après ' + delai / 1000 + ' s)')); }, delai);
+    child.once('message', m => { clearTimeout(t); child.kill(); m.ok ? resolve(m.data) : reject(new Error(m.error)); });
+    child.once('exit', code => { clearTimeout(t); reject(new Error('le traitement du fichier Excel s\'est arrêté (code ' + code + ')')); });
+    child.postMessage(msg);
+  });
+}
+h('excel:read', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Importer un fichier Excel', properties: ['openFile'], filters: [{ name: 'Excel', extensions: ['xlsx', 'xlsm', 'xls', 'csv'] }] });
+  if (r.canceled) return null;
+  const x = await excelIsole({ op: 'read', file: r.filePaths[0] });
+  if (x.tronque) log(`Import Excel ${x.name} : lecture limitée aux ${x.maxLignes} premières lignes.`);
+  return x;
 });
 h('excel:write', async (defaultName, sheets) => {
-  const XLSX = require('xlsx');
-  const r = await dialog.showSaveDialog(win, { title: 'Exporter en Excel', defaultPath: path.join(app.getPath('documents'), defaultName), filters: [{ name: 'Excel', extensions: ['xlsx'] }] });
+  const r = await dialog.showSaveDialog(win, { title: 'Exporter en Excel', defaultPath: path.join(app.getPath('documents'), path.basename(String(defaultName))), filters: [{ name: 'Excel', extensions: ['xlsx'] }] });
   if (r.canceled) return null;
-  const wb = XLSX.utils.book_new();
-  for (const s of sheets) {
-    const ws = XLSX.utils.aoa_to_sheet(s.rows);
-    if (s.cols) ws['!cols'] = s.cols.map(w => ({ wch: w }));
-    XLSX.utils.book_append_sheet(wb, ws, s.name.slice(0, 31));
-  }
-  XLSX.writeFile(wb, r.filePath);
+  await excelIsole({ op: 'write', file: r.filePath, sheets });
+  PRODUITS.add(path.resolve(r.filePath));
   log('Export Excel : ' + r.filePath);
   return r.filePath;
 });
@@ -230,6 +272,7 @@ h('json:read', async () => {
 });
 h('file:list', async (dir) => {
   if (!dir) return [];
+  if (!dossiersPlans().includes(path.resolve(dir))) throw new Error("dossier non déclaré comme répertoire de plans d'une installation");
   const ok = await Promise.race([fs.promises.stat(dir).then(s => s.isDirectory()), new Promise(r => setTimeout(() => r(false), 5000))]).catch(() => false);
   if (!ok) return null;
   const out = [];
@@ -244,12 +287,19 @@ h('file:list', async (dir) => {
   await walk(dir, 0);
   return out.sort((a, b) => a.name.localeCompare(b.name, 'fr'));
 });
-h('shell:open', (p) => shell.openPath(p));
+h('shell:open', (p) => {
+  // uniquement : dossiers / fichiers de plans, dossier des données, fichiers produits par l'application ; jamais un programme
+  const f = path.resolve(String(p || ''));
+  const ok = dansPlans(f) || dossiersPlans().includes(f) || f === path.resolve(DATA_DIR) || PRODUITS.has(f);
+  if (!ok) throw new Error('ouverture non autorisée : ' + f);
+  if (EXECUTABLES.test(f)) throw new Error('ouverture des programmes et scripts refusée : ' + path.basename(f));
+  return shell.openPath(f);
+});
 h('pdf:save', async (name, opts = {}) => {
   const r = await dialog.showSaveDialog(win, { title: 'Enregistrer en PDF', defaultPath: path.join(CONFIG.pdfDir || app.getPath('documents'), name), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
   if (r.canceled) return null;
   const buf = await win.webContents.printToPDF({ pageSize: 'A4', landscape: !!opts.landscape, printBackground: true, margins: { marginType: 'custom', top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 } });
-  fs.writeFileSync(r.filePath, buf);
+  fs.writeFileSync(r.filePath, buf); PRODUITS.add(path.resolve(r.filePath));
   CONFIG.pdfDir = path.dirname(r.filePath); saveConfig();
   log('PDF enregistré : ' + r.filePath);
   shell.openPath(r.filePath);
@@ -259,7 +309,7 @@ h('print', () => new Promise(res => win.webContents.print({ printBackground: tru
 h('db:exportCopy', async () => {
   const r = await dialog.showSaveDialog(win, { title: 'Copie de la base locale', defaultPath: path.join(app.getPath('documents'), 'spre_terrain_' + new Date().toISOString().slice(0, 10) + '.sqlite'), filters: [{ name: 'SQLite', extensions: ['sqlite'] }] });
   if (r.canceled) return null;
-  fs.writeFileSync(r.filePath, store.exportBuffer());
+  fs.writeFileSync(r.filePath, store.exportBuffer()); PRODUITS.add(path.resolve(r.filePath));
   return r.filePath;
 });
 h('db:importMerge', async () => {
@@ -276,12 +326,14 @@ h('logo:set', async () => {
   return true;
 });
 h('app:quit', () => app.quit());
+const MARQUEUR = path.join(DATA_DIR, 'demarrage_ok.txt');
+h('app:pret', () => { try { fs.writeFileSync(MARQUEUR, app.getVersion() + ' ' + new Date().toISOString()); } catch (e) {} return true; });
 h('modele:save', async (nom) => {
   const src = path.join(UI, 'modeles', path.basename(nom));
   if (!fs.existsSync(src)) throw new Error('Modèle introuvable');
   const r = await dialog.showSaveDialog(win, { title: 'Enregistrer le modèle Excel', defaultPath: path.join(app.getPath('documents'), path.basename(nom)), filters: [{ name: 'Excel', extensions: ['xlsx'] }] });
   if (r.canceled) return null;
-  fs.copyFileSync(src, r.filePath); shell.openPath(r.filePath);
+  fs.copyFileSync(src, r.filePath); PRODUITS.add(path.resolve(r.filePath)); shell.openPath(r.filePath);
   log('Modèle enregistré : ' + r.filePath);
   return r.filePath;
 });
@@ -301,6 +353,8 @@ h('app:openDataDir', () => shell.openPath(DATA_DIR));
 const MAJ_DIR = path.join(DATA_DIR, 'maj');
 const ELECTRON_V = process.versions.electron;
 let majPrete = null;          // { version, file } : app.asar extrait et contrôlé, prêt à installer
+let majDispo = null;          // dernière version trouvée par majCheck (jamais fournie par la page)
+const majCache = {};          // réponse GitHub mise en cache (ETag) : limite de 60 requêtes / h par adresse IP
 function majInfoBase() {
   const res = process.resourcesPath, bak = path.join(res, 'app.asar.bak');
   let bakVersion = null;
@@ -315,19 +369,22 @@ async function majCheck() {
     if (CONFIG.majSource === 'dossier') {
       if (!CONFIG.majDossier) throw new Error('aucun dossier de mise à jour configuré');
       dispo = await Promise.race([maj.checkDir(CONFIG.majDossier), new Promise((_, r) => setTimeout(() => r(new Error('dossier inaccessible')), 8000))]);
-    } else dispo = await maj.checkGithub(net.fetch);
+    } else dispo = await maj.checkGithub(net.fetch, majCache);
+    majDispo = dispo;
     return Object.assign(base, { dispo, nouvelle: !!dispo && maj.cmpVer(dispo.version, base.actuelle) > 0, source: CONFIG.majSource });
   } catch (e) { return Object.assign(base, { erreur: e.message, source: CONFIG.majSource }); }
 }
 h('maj:etat', () => majInfoBase());
 h('maj:check', () => majCheck());
-h('maj:telecharger', async (info) => {
+h('maj:telecharger', async () => {
+  const info = majDispo;
+  if (!info) throw new Error("rechercher d'abord une mise à jour");
   await fs.promises.mkdir(MAJ_DIR, { recursive: true });
-  const zip = path.join(MAJ_DIR, info.nom);
+  const zip = path.join(MAJ_DIR, path.basename(info.nom));
   if (info.source === 'github') await maj.fetchTo(net.fetch, info.url, zip, (d, t) => send('maj-progress', { d, t }));
   else { send('maj-progress', { d: 0, t: info.taille }); await fs.promises.copyFile(info.chemin, zip); send('maj-progress', { d: info.taille, t: info.taille }); }
   const sha = await maj.shaOf(net.fetch, info);
-  const r = await maj.prepare(zip, { current: app.getVersion(), electron: ELECTRON_V, expectedSha: sha, outDir: MAJ_DIR });
+  const r = await maj.prepare(zip, { current: app.getVersion(), electron: ELECTRON_V, expectedSha: sha, outDir: MAJ_DIR, signature: () => maj.sigOf(net.fetch, info) });
   fs.promises.unlink(zip).catch(() => {});
   majPrete = r; log(`Mise à jour ${r.version} téléchargée et contrôlée${sha ? ' (SHA-256 vérifié)' : ''}.`);
   return Object.assign({ sha: !!sha }, r);
@@ -337,7 +394,8 @@ h('maj:fichier', async () => {
   if (d.canceled) return null;
   const f = d.filePaths[0];
   let sha = null; try { const t = fs.readFileSync(f + '.sha256', 'utf8'); const m = /([0-9a-f]{64})/i.exec(t); sha = m ? m[1] : null; } catch (e) {}
-  const r = await maj.prepare(f, { current: app.getVersion(), electron: ELECTRON_V, expectedSha: sha, outDir: MAJ_DIR });
+  const sigFichier = v => { for (const c of [path.join(path.dirname(f), maj.nomSig(v)), f + '.sig']) { try { return fs.readFileSync(c, 'utf8'); } catch (e) {} } return null; };
+  const r = await maj.prepare(f, { current: app.getVersion(), electron: ELECTRON_V, expectedSha: sha, outDir: MAJ_DIR, signature: sigFichier });
   majPrete = r; log(`Mise à jour ${r.version} préparée depuis ${f}.`);
   return Object.assign({ sha: !!sha }, r);
 });
@@ -346,7 +404,7 @@ function lancerScript(opts) {
   if (!base.installable) return { ok: false, msg: "Installation possible uniquement depuis l'application Windows (SPRE_Terrain.exe)." };
   if (!base.ecriture) return { ok: false, msg: `Le dossier du programme (${base.dossierProgramme}) n'est pas modifiable par cet utilisateur : copier app.asar à la main ou demander les droits.` };
   const script = path.join(app.getPath('temp'), 'spre_terrain_maj_' + Date.now() + '.cmd');
-  fs.writeFileSync(script, maj.installScript(Object.assign({ pid: process.pid, exe: process.execPath, resources: process.resourcesPath }, opts)));
+  fs.writeFileSync(script, maj.installScript(Object.assign({ pid: process.pid, exe: process.execPath, resources: process.resourcesPath, marqueur: MARQUEUR }, opts)));
   require('child_process').spawn('cmd.exe', ['/d', '/c', script], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
   setTimeout(() => app.quit(), 300);
   return { ok: true };
@@ -367,13 +425,10 @@ async function majAuto() {
   if (r.nouvelle) { log(`Mise à jour disponible : version ${r.dispo.version}.`); send('maj-dispo', r); }
 }
 
-const { readExcel } = require('./excel');
 
 /* ---------- Démarrage ---------- */
 app.commandLine.appendSwitch('touch-events', 'enabled');
 app.commandLine.appendSwitch('lang', 'fr-FR');   // dates jj/mm/aaaa, virgule décimale
-const single = app.requestSingleInstanceLock();
-if (!single) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 
 if (process.platform === 'win32') app.setAppUserModelId('fr.spre.terrain');

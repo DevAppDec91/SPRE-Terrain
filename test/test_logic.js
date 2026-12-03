@@ -61,7 +61,7 @@ const { readExcel } = require('../src/main/excel');
 const ctx = { console, Calc, document: {}, App: { route() {}, routes: {} }, api: {} };
 vm.createContext(ctx);
 for (const f of ['src/renderer/js/ui.js', 'src/renderer/js/modules/suivi.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx, { filename: f });
-const f7 = process.env.F7 || '/mnt/user-data/uploads/df0aa5b6-F7-SPRE-DIR-PR-006.xlsx';
+const f7 = process.env.F7 || path.join(__dirname, 'fixtures', 'F7_synthetique.xlsx');
 if (fs.existsSync(f7)) {
   const x = readExcel(f7);
   const pP = vm.runInContext('parseF7Sheet', ctx)(x.sheets[0].rows);
@@ -88,7 +88,7 @@ ok(f12.blocs === 2 && f12.collectes.length === 4, 'F12 : 4 collectes sur 2 mois'
 ok(f12.collectes.map(c => c.date + ':' + c.periode).join() === '2027-01-01:01I,2027-01-07:01II,2027-02-01:02I,2027-02-16:02III', 'F12 : dates et périodes');
 ok(!f12.collectes.some(c => c.periode === '12III' || c.periode === '01III'), 'F12 : colonnes LARP et SCRE ignorées');
 ok(f12.collectes[3].collecte === '2.III' && !f12.collectes.some(c => /SG/.test(c.collecte)), 'F12 : mentions SG retirées');
-const F12 = process.env.F12 || '/mnt/user-data/uploads/a463bce7-F12-SPRE-DIR-PR-006_Calendrier_2027_Surveillance__missaires_v1.xlsx';
+const F12 = process.env.F12 || path.join(__dirname, 'fixtures', 'F12_synthetique.xlsx');
 if (fs.existsSync(F12)) {
   const t0 = Date.now(); const x12 = readExcel(F12);
   ok(Date.now() - t0 < 5000, 'lecture du classeur F12 rapide (feuille déclarée sur 1 048 576 lignes)');
@@ -134,15 +134,16 @@ const exp = CI.exporter(data), pl2 = CI.plan(exp, data, uid);
 ok(pl2.errors.length === 0 && Object.values(pl2.counts).every(c => c.crees === 0), 'export puis réimport : aucune création, aucune erreur');
 
 /* ---- Liste des voies de radioprotection PSAC : lecture directe de la feuille BDD (sans enregistrement) ---- */
-const PSAC = process.env.PSAC || '/mnt/user-data/uploads/83b2c4d6-Liste_des_voies_de_radioprotection_du_CEA_PSAC.xlsx';
+const PSAC = process.env.PSAC || path.join(__dirname, 'fixtures', 'Voies_synthetique.xlsx');
 if (fs.existsSync(PSAC)) {
+  const [NI, NB] = process.env.PSAC ? [23, 385] : [3, 8];   // liste réelle (variable PSAC) ou fixture synthétique
   const xp = readExcel(PSAC);
   const vide = { inst: [], emis: [], balises: [], agents: [], groupes: [], types };
   const p1 = CI.plan(xp.sheets, vide, uid);
-  ok(p1.manquantes.length === 23 && !p1.ops.length, 'PSAC : 23 installations inconnues signalées, rien à enregistrer sans elles');
+  ok(p1.manquantes.length === NI && !p1.ops.length, 'PSAC : ' + NI + ' installations inconnues signalées, rien à enregistrer sans elles');
   const p2 = CI.plan(xp.sheets, vide, uid, { creerInstallations: true });
   const B = p2.ops.filter(o => o.table === 'balises').map(o => o.obj);
-  ok(p2.counts.installations.crees === 23 && B.length === 385 && p2.counts.balises.maj === 0, `PSAC : 23 installations et ${B.length} balises préparées, aucune fusionnée à tort`);
+  ok(p2.counts.installations.crees === NI && B.length === NB && p2.counts.balises.maj === 0, `PSAC : ${NI} installations et ${B.length} balises préparées, aucune fusionnée à tort`);
   ok(B.some(b => b.nom === '6---1I') && B.some(b => b.nom === '6--1I'), 'PSAC : « 6---1I » et « 6--1I » restent deux voies distinctes');
   ok(B.every(b => !b.type || CI.TYPES_BALISE.includes(b.type)), 'PSAC : types homogénéisés (« iRRADIATION GAMMA » → IRRADIATION GAMMA)');
   const che = B.find(b => b.nom === 'CHE-G' && b.rca_ref === 27300000);
@@ -159,8 +160,8 @@ if (fs.existsSync(PSAC)) {
   const B = new Store({ localPath: path.join(tmp, 'b.sqlite'), deviceId: 'B', netPath: net });
   await A.open(); await B.open();
   const ag = A.save('agents', { nom: 'Curie', prenom: 'Marie', matricule: '001', installations: ['i1'] });
-  let s = await A.sync('test'); ok(s.ok && s.envoyees === 1, 'A envoie 1 ligne');
-  s = await B.sync('test'); ok(s.ok && s.recues === 1 && B.get('agents', ag.id).nom === 'Curie', 'B reçoit l\'agent');
+  let s = await A.sync('test'); ok(s.ok && s.envoyees === 2, 'A envoie la ligne et son historique');
+  s = await B.sync('test'); ok(s.ok && s.recues === 2 && B.get('agents', ag.id).nom === 'Curie', 'B reçoit l\'agent');
   ok(Array.isArray(B.get('agents', ag.id).installations), 'colonne JSON relue');
   // modifications hors réseau sur les deux postes, puis reconnexion
   B.netPath = path.join(tmp, 'absent', 'x.sqlite');
@@ -179,6 +180,42 @@ if (fs.existsSync(PSAC)) {
   ok(A.list('agents').length === 1, 'suppression propagée');
   ok(fs.existsSync(path.join(path.dirname(net), 'sauvegardes')), 'sauvegarde quotidienne de la base réseau');
   ok(!fs.existsSync(net + '.lock'), 'verrou libéré');
+
+  /* ---- historique, conflits, horloge, synchronisation allégée ---- */
+  A.auteur = () => 'CURIE Marie';
+  const e1 = A.save('emissaires', { nom: 'E12', classement: 'EIP' });
+  A.save('emissaires', { id: e1.id, classement: 'AIP' }, { motif: 'reclassement' });
+  let H = A.historique({ ligne: e1.id });
+  ok(H.length === 2 && H[0].action === 'modification' && H[0].auteur === 'CURIE Marie' && H[0].motif === 'reclassement' && H[0].avant.classement === 'EIP' && H[0].apres.classement === 'AIP' && !('nom' in H[0].apres), 'historique : auteur, motif, champs modifiés seulement');
+  A.save('emissaires', { id: e1.id, classement: 'AIP' });
+  ok(A.historique({ ligne: e1.id }).length === 2, 'historique : enregistrement sans changement non tracé');
+  const rq = A.save('requalifs', { date: '2026-12-01', donnees: { sign: { operateur: { visa: 'data:image/png;base64,' + 'A'.repeat(5000) } } } });
+  ok(/\[image \d+ Ko\]/.test(JSON.stringify(A.historique({ ligne: rq.id })[0].apres)), 'historique : signatures résumées (pas d\'image copiée)');
+  assert.throws(() => A.save('historique', { action: 'x' })); n++;
+  await A.sync('t'); await B.sync('t');
+  // conflit : même émissaire modifié sur les deux postes avant synchronisation
+  B.save('emissaires', { id: e1.id, commentaire: 'modifié sur B' });
+  await new Promise(r => setTimeout(r, 5));
+  A.save('emissaires', { id: e1.id, commentaire: 'modifié sur A' });
+  await A.sync('t'); await B.sync('t');
+  const C = B.historique({ ligne: e1.id, action: 'conflit' });
+  ok(B.get('emissaires', e1.id).commentaire === 'modifié sur A' && C.length === 1 && C[0].apres.commentaire === 'modifié sur B', 'conflit : la version écartée est conservée dans l\'historique');
+  await A.sync('t');
+  ok(A.historique({ action: 'conflit' }).length === 1, 'conflit : historique transmis aux autres postes');
+  ok(B.status.conflits === 1, 'conflit : signalé dans l\'état de synchronisation');
+  // horloge : un poste en retard ne perd pas face à une modification plus ancienne
+  const { observe, stamp } = require('../src/main/db');
+  const futur = new Date(Date.now() + 3600e3).toISOString();
+  observe(futur); ok(stamp() > futur, 'horloge hybride : jamais en arrière du plus récent horodatage vu');
+  ok(observe(new Date(Date.now() + 3 * 86400e3).toISOString()) === false, 'horloge : horodatage à plus d\'un jour dans le futur signalé et ignoré');
+  // synchronisation périodique : base réseau inchangée → pas de relecture
+  await A.sync('t');
+  const r2 = await A.sync('périodique');
+  ok(r2.ok && r2.inchangee, 'synchronisation périodique : fichier réseau inchangé, pas de relecture');
+  B.save('agents', { nom: 'X', prenom: 'Y', matricule: '9' }); await B.sync('t');
+  const r3 = await A.sync('périodique');
+  ok(r3.ok && !r3.inchangee && r3.recues >= 1, 'synchronisation périodique : fichier réseau modifié, relu');
+  ok(A.status.horloge === null, 'horloge cohérente avec le serveur de fichiers');
   A.flush(); B.flush();
 
   /* ---- netsh (sortie Windows en français) ---- */
@@ -200,6 +237,8 @@ Il existe 1 interface sur le système :
   ok(itf.connected && itf.ssid === 'einstein' && itf.signal === 87, 'netsh interfaces (FR)');
   ok(!parseInterfaces('    Nom : Wi-Fi\n    État : déconnecté\n').connected, 'netsh déconnecté');
   ok(parseNetworks('SSID 1 : einstein\n    Type de réseau : Infrastructure\nSSID 2 : invites\n').join() === 'einstein,invites', 'netsh réseaux');
+  const { localisationRequise } = require('../src/main/wifi');
+  ok(localisationRequise("Les commandes de l'environnement réseau ont besoin de l'autorisation d'accéder à la localisation pour obtenir les informations WLAN.") && localisationRequise('Network shell commands need location permission to access WLAN information.') && !localisationRequise('SSID 1 : einstein'), 'netsh : refus lié à la localisation (Windows 11 24H2) détecté');
   ok(parseProfiles('Profils utilisateurs\n    Profil Tous les utilisateurs : einstein\n    All User Profile : maison\n').join() === 'einstein,maison', 'netsh profils');
   console.log(`✓ ${n} vérifications réussies`);
 })().catch(e => { console.error(e); process.exit(1); });

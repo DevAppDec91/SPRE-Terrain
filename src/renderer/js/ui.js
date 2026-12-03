@@ -141,9 +141,47 @@ const UI = {
     finally { pr.innerHTML = ''; }
   },
   async logoUrl() {
-    try { const r = await fetch('app://ui/embed/logo_cea.png', { cache: 'no-store' }); return r.ok ? 'app://ui/embed/logo_cea.png?' + Date.now() : ''; } catch (e) { return ''; }
+    try { const r = await fetch('app://embed/logo_cea.png', { cache: 'no-store' }); return r.status === 200 ? 'app://embed/logo_cea.png?' + Date.now() : ''; } catch (e) { return ''; }
   }
 };
+
+/* Motif obligatoire (traçabilité) : renvoie le texte saisi ou null si annulé */
+UI.motif = (titre, explication) => new Promise(res => {
+  let ok = false;
+  const m = UI.modal({ title: titre, body: `<p style="margin-top:0">${explication || ''}</p><div class="fld"><label for="mt-x">Motif (obligatoire, conservé dans l'historique)</label><textarea id="mt-x" rows="3"></textarea></div>`,
+    onClose: () => { if (!ok) res(null); },
+    buttons: [{ label: 'Annuler' }, { label: 'Valider', cls: 'pri', onClick: mm => { const v = $('#mt-x', mm.body).value.trim(); if (v.length < 3) { UI.toast('Indiquez le motif.', 'bad'); return false; } ok = true; res(v); } }] });
+  setTimeout(() => { const t = $('#mt-x', m.body); if (t) t.focus(); }, 50);
+});
+/* Saisie d'un code PIN (pavé numérique) */
+UI.pin = (titre) => new Promise(res => {
+  let ok = false;
+  const m = UI.modal({ title: titre, body: `<div class="fld" style="max-width:320px"><label for="pin-x">Code PIN</label><input id="pin-x" type="password" inputmode="numeric" data-kb="num" autocomplete="off" maxlength="8"></div>`,
+    onClose: () => { if (!ok) res(null); },
+    buttons: [{ label: 'Annuler' }, { label: 'Valider', cls: 'pri', onClick: mm => { ok = true; res($('#pin-x', mm.body).value.trim()); } }] });
+  setTimeout(() => { const t = $('#pin-x', m.body); if (t) t.focus(); }, 50);
+});
+/* Historique d'une ligne (ou d'une table) */
+UI.LIB_TABLES = { agents: 'Agents', groupes: 'Groupes', installations: 'Installations', emissaires: 'Émissaires', balises: 'Balises', types_surveillance: 'Types de surveillance', suivi: 'Suivi (F7)', requalifs: 'Requalifications (F11)', zonage: 'Zonage', params: 'Paramètres' };
+UI.histoTable = (L) => !L.length ? '<div class="empty">Aucune entrée.</div>' : `<div class="tbl-wrap" style="max-height:60vh"><table class="t"><thead><tr><th>Date</th><th>Action</th><th>Données</th><th>Opérateur</th><th>Poste</th><th>Motif</th><th>Détail</th></tr></thead><tbody>${L.map(h => {
+  const keys = Object.keys(Object.assign({}, h.avant || {}, h.apres || {}));
+  const det = keys.slice(0, 12).map(k => `<div class="small"><b>${esc(k)}</b> : ${h.avant && k in h.avant ? `<span class="muted">${esc(JSON.stringify(h.avant[k])).slice(0, 120)}</span> → ` : ''}${h.apres && k in h.apres ? esc(JSON.stringify(h.apres[k])).slice(0, 160) : ''}</div>`).join('') + (keys.length > 12 ? `<div class="small muted">… ${keys.length - 12} autre(s) champ(s)</div>` : '');
+  const cls = h.action === 'conflit' ? 'b-bad' : h.action === 'suppression' ? 'b-warn' : h.action === 'création' ? 'b-ok' : 'b-mut';
+  return `<tr><td class="n">${UI.dateTime(h.updated_at)}</td><td><span class="badge ${cls}">${esc(h.action)}</span></td><td>${esc(UI.LIB_TABLES[h.table_nom] || h.table_nom)}</td><td>${esc(h.auteur || '—')}</td><td class="small">${esc(h.poste || '')}</td><td>${esc(h.motif || '')}</td><td>${det}</td></tr>`;
+}).join('')}</tbody></table></div>`;
+UI.historique = async (table, id, titre) => {
+  const L = await api.historique({ table, ligne: id });
+  UI.modal({ title: 'Historique · ' + (titre || UI.LIB_TABLES[table] || table), wide: true, body: UI.histoTable(L), buttons: [{ label: 'Fermer', cls: 'pri' }] });
+};
+
+/* Lecture d'un fichier Excel choisi par l'utilisateur (processus isolé) : signale une lecture tronquée */
+async function lireExcel() {
+  try {
+    const x = await api.readExcel();
+    if (x && x.tronque) UI.toast(`Fichier très long : seules les ${x.maxLignes} premières lignes de chaque feuille ont été lues.`, 'bad', 7000);
+    return x;
+  } catch (e) { UI.toast('Lecture du fichier Excel impossible : ' + String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'bad', 6000); return null; }
+}
 
 /* ----- Cache du référentiel (installations, émissaires, types, agents, groupes) ----- */
 const Ref = {

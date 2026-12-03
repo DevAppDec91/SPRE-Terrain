@@ -6900,8 +6900,12 @@ window.rpBack=function(){
   if(!stack.length)return false;back=true;try{tab(stack.pop())}finally{back=false}return true};
 })();
 </script>
+<script src="app://ui/js/vkbd.js"></script>
 <script>
-/* SPRE Terrain : ouverture directe d'un outil (?outil=t-xxx), en-tête et onglets masqués */
+/* SPRE Terrain : page servie par app://embed (origine distincte de l'application, sans accès à son API).
+   Changement d'outil demandé par l'application : message { type: 'outil', id } */
+window.addEventListener('message',function(e){if(e.origin!=='app://ui')return;var m=e.data||{};if(m.type==='outil'&&document.getElementById(m.id)){try{tab(m.id)}catch(x){}}});
+/* ouverture directe d'un outil (?outil=t-xxx), en-tête et onglets masqués */
 (function(){var q=new URLSearchParams(location.search),o=q.get('outil');if(!o||!document.getElementById(o))return;
 var st=document.createElement('style');
 st.textContent='header,nav#tabs{display:none!important}body{padding-bottom:12px!important}main{padding-top:6px}';

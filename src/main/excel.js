@@ -4,7 +4,8 @@ const path = require('path');
 function iso(d) { return d.toISOString().slice(0, 10); }
 function readExcel(file) {
   const XLSX = require('xlsx');
-  const wb = XLSX.readFile(file, { cellDates: false, cellNF: true, sheetRows: 20000, cellStyles: false });   // sheetRows : évite de parcourir des feuilles déclarées sur 1 048 576 lignes
+  const MAX = 20000;
+  const wb = XLSX.readFile(file, { cellDates: false, cellNF: true, sheetRows: MAX + 1, cellStyles: false });   // sheetRows : évite de parcourir des feuilles déclarées sur 1 048 576 lignes
   const sheets = wb.SheetNames.map(name => {
     const ws = wb.Sheets[name];
     if (!ws['!ref']) return { name, rows: [] };
@@ -31,8 +32,20 @@ function readExcel(file) {
       }
       rows.push(row);
     }
-    return { name, rows };
+    const tronque = rows.length > MAX; if (tronque) rows.length = MAX;
+    return { name, rows, tronque };
   });
-  return { file, name: path.basename(file), sheets };
+  return { file, name: path.basename(file), sheets, tronque: sheets.some(s => s.tronque), maxLignes: MAX };
 }
-module.exports = { readExcel };
+function writeExcel(file, sheets) {
+  const XLSX = require('xlsx');
+  const wb = XLSX.utils.book_new();
+  for (const s of sheets) {
+    const ws = XLSX.utils.aoa_to_sheet(s.rows);
+    if (s.cols) ws['!cols'] = s.cols.map(w => ({ wch: w }));
+    XLSX.utils.book_append_sheet(wb, ws, String(s.name).slice(0, 31));
+  }
+  XLSX.writeFile(wb, file);
+  return file;
+}
+module.exports = { readExcel, writeExcel };

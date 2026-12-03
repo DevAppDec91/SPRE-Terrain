@@ -13,7 +13,7 @@ const crypto = require('crypto');
 /* Schéma : colonnes métier de chaque table (les colonnes id, updated_at, deleted, origin sont communes).
    json : colonnes contenant des objets / tableaux (sérialisés en texte). */
 const SCHEMA = {
-  agents:        { cols: ['nom', 'prenom', 'matricule', 'installations', 'groupes', 'fonction', 'actif'], json: ['installations', 'groupes'] },
+  agents:        { cols: ['nom', 'prenom', 'matricule', 'installations', 'groupes', 'fonction', 'actif', 'pin_hash'], json: ['installations', 'groupes'] },
   groupes:       { cols: ['nom', 'installations', 'commentaire'], json: ['installations'] },
   installations: { cols: ['nom', 'inb', 'batiment', 'rep_plans', 'classement', 'commentaire'], json: [] },
   emissaires:    { cols: ['installation_id', 'nom', 'repere', 'classement', 'surveillances', 'commentaire', 'suivi'], json: ['surveillances'] },
@@ -23,11 +23,15 @@ const SCHEMA = {
   suivi:         { cols: ['emissaire_id', 'type_id', 'annee', 'date', 'periode', 'releve', 'changement', 'ancien_appareil', 'ancien_final',
                           'nouvel_appareil', 'nouveau_initial', 'biberons', 'sequence', 'conforme_manuel', 'valeur', 'operateur', 'commentaire', 'fa', 'duree_init'],
                    json: ['biberons'] },
-  requalifs:     { cols: ['date', 'emissaire_id', 'appareil', 'numero_serie', 'donnees', 'etat_final'], json: ['donnees'] },
+  requalifs:     { cols: ['date', 'emissaire_id', 'appareil', 'numero_serie', 'donnees', 'etat_final', 'verrouille'], json: ['donnees'] },
   zonage:        { cols: ['installation_id', 'donnees', 'ordre'], json: ['donnees'] },
   imports:       { cols: ['module', 'nom', 'donnees'], json: ['donnees'] },
-  params:        { cols: ['valeur'], json: ['valeur'] }
+  params:        { cols: ['valeur'], json: ['valeur'] },
+  /* Historique des modifications (traçabilité) : une ligne par création / modification / suppression / conflit,
+     jamais modifiée ensuite. Remarque : suivi.emissaire_id contient l'identifiant d'un émissaire OU d'une balise. */
+  historique:    { cols: ['table_nom', 'ligne_id', 'action', 'auteur', 'poste', 'motif', 'avant', 'apres'], json: ['avant', 'apres'] }
 };
+const SANS_HISTORIQUE = new Set(['historique', 'imports']);   // imports : fichiers Excel stockés en entier (trop volumineux)
 const META = ['id', 'updated_at', 'deleted', 'origin'];
 
 let SQL = null;
@@ -61,13 +65,21 @@ function select(db, sql, params) {
 
 function uuid() { return crypto.randomUUID ? crypto.randomUUID() : crypto.randomBytes(16).toString('hex'); }
 
+/* Horloge logique hybride : jamais en arrière par rapport au plus récent horodatage vu (local ou reçu d'une autre tablette),
+   pour qu'une tablette en retard ne perde pas systématiquement les conflits. Les horodatages reçus de plus d'un jour
+   dans le futur (tablette mal réglée) ne sont pas suivis : ils sont signalés. */
 let lastStamp = '';
+const FUTUR_MAX = 24 * 3600 * 1000;
 function stamp() {
-  // horodatage strictement croissant sur ce poste (deux écritures dans la même ms restent ordonnées)
   let s = new Date().toISOString();
   if (s <= lastStamp) s = new Date(Date.parse(lastStamp) + 1).toISOString();
   lastStamp = s;
   return s;
+}
+function observe(ts) {
+  if (!ts || ts <= lastStamp) return true;
+  if (Date.parse(ts) - Date.now() > FUTUR_MAX) return false;   // horodatage aberrant
+  lastStamp = ts; return true;
 }
 
 function decode(table, row) {
@@ -92,9 +104,12 @@ function upsertRaw(db, table, row) {
   db.run(sql, cols.map(c => row[c] === undefined ? null : row[c]));
 }
 
-/* Fusion bidirectionnelle a <-> b. Renvoie le nombre de lignes reçues par a et par b. */
-function merge(a, b) {
-  let toA = 0, toB = 0;
+/* Fusion bidirectionnelle a <-> b (la modification la plus récente gagne, ligne par ligne).
+   opts.depuis : date de la dernière synchronisation de a. Si une ligne modifiée dans a depuis cette date est
+   remplacée par une version plus récente de b, c'est un conflit : opts.onConflit(table, perdante, gagnante)
+   permet de conserver la version écartée dans l'historique. Renvoie aussi les horodatages aberrants. */
+function merge(a, b, opts = {}) {
+  let toA = 0, toB = 0; const futurs = [];
   for (const t of Object.keys(SCHEMA)) {
     const ra = new Map(select(a, `SELECT * FROM ${t}`).map(r => [r.id, r]));
     const rb = new Map(select(b, `SELECT * FROM ${t}`).map(r => [r.id, r]));
@@ -104,10 +119,26 @@ function merge(a, b) {
     }
     for (const [id, y] of rb) {
       const x = ra.get(id);
-      if (!x || y.updated_at > x.updated_at) { upsertRaw(a, t, y); toA++; }
+      if (!observe(y.updated_at)) futurs.push({ table: t, id, origin: y.origin, updated_at: y.updated_at });
+      if (!x || y.updated_at > x.updated_at) {
+        if (x && opts.depuis && x.updated_at > opts.depuis && x.origin !== y.origin && opts.onConflit && !SANS_HISTORIQUE.has(t)) opts.onConflit(t, x, y);
+        upsertRaw(a, t, y); toA++;
+      }
     }
   }
-  return { toA, toB };
+  return { toA, toB, futurs };
+}
+
+/* écart entre deux versions d'une ligne (colonnes métier) ; les images (signatures) sont résumées */
+function resume(v) { return typeof v === 'string' && v.startsWith('data:image') ? '[image ' + Math.round(v.length / 1024) + ' Ko]' : v; }
+function allege(o) { if (o === null || typeof o !== 'object') return resume(o); if (Array.isArray(o)) return o.map(allege); const r = {}; for (const [k, v] of Object.entries(o)) r[k] = allege(v); return r; }
+function diff(table, avant, apres) {
+  const a = {}, p = {};
+  for (const c of SCHEMA[table].cols) {
+    const x = avant ? avant[c] : undefined, y = apres ? apres[c] : undefined;
+    if (JSON.stringify(x ?? null) !== JSON.stringify(y ?? null)) { a[c] = allege(x ?? null); p[c] = allege(y ?? null); }
+  }
+  return { avant: a, apres: p, vide: !Object.keys(p).length };
 }
 
 /* ---------------- Gestionnaire de base ---------------- */
@@ -120,7 +151,9 @@ class Store {
     this.onData = opts.onData || (() => {});
     this.log = opts.log || (() => {});
     this.db = null;
-    this.status = { mode: 'local', reachable: false, netPath: this.netPath, lastSync: null, pending: false, syncing: false, error: null, lastCheck: null };
+    this.status = { mode: 'local', reachable: false, netPath: this.netPath, lastSync: null, pending: false, syncing: false, error: null, lastCheck: null, horloge: null, conflits: 0 };
+    this.auteur = opts.auteur || (() => '');   // nom de l'opérateur connecté (traçabilité)
+    this._netStat = null;
     this._saveTimer = null; this._syncTimer = null; this._syncing = null;
   }
 
@@ -141,6 +174,8 @@ class Store {
     this.status.pending = pend ? pend.v === '1' : false;
     const ls = select(this.db, "SELECT v FROM meta_local WHERE k='lastSync'")[0];
     this.status.lastSync = ls ? ls.v : null;
+    // horloge : reprend le plus récent horodatage déjà enregistré
+    for (const t of Object.keys(SCHEMA)) { const m = select(this.db, `SELECT MAX(updated_at) AS m FROM ${t}`)[0]; if (m && m.m) observe(m.m); }
     if (seed) seed(this);
     this._writeLocal();
   }
@@ -161,12 +196,14 @@ class Store {
     return select(this.db, sql, params).map(r => decode(table, r));
   }
   get(table, id) {
+    if (!SCHEMA[table]) throw new Error('Table inconnue : ' + table);
     const r = select(this.db, `SELECT * FROM ${table} WHERE id = ?`, [id])[0];
     return r ? decode(table, r) : null;
   }
-  save(table, obj) {
+  save(table, obj, ctx = {}) {
     const def = SCHEMA[table];
     if (!def) throw new Error('Table inconnue : ' + table);
+    if (table === 'historique') throw new Error("l'historique ne se modifie pas");
     const cur = obj.id ? this.get(table, obj.id) : null;
     const row = { id: obj.id || uuid(), updated_at: stamp(), deleted: 0, origin: this.deviceId };
     for (const c of def.cols) {
@@ -174,14 +211,34 @@ class Store {
       row[c] = encodeVal(table, c, v);
     }
     upsertRaw(this.db, table, row);
+    const res = this.get(table, row.id);
+    if (!SANS_HISTORIQUE.has(table)) {
+      const d = diff(table, cur && !cur.deleted ? cur : null, res);
+      if (!d.vide) this._histo(table, row.id, cur && !cur.deleted ? 'modification' : 'création', d.avant, d.apres, ctx.motif);
+    }
     this._changed();
-    return this.get(table, row.id);
+    return res;
   }
-  saveMany(table, list) { return list.map(o => this.save(table, o)); }
-  remove(table, id) {
+  _histo(table, id, action, avant, apres, motif) {
+    const h = { id: uuid(), updated_at: stamp(), deleted: 0, origin: this.deviceId, table_nom: table, ligne_id: id, action,
+      auteur: this.auteur() || null, poste: this.deviceId, motif: motif || null, avant: JSON.stringify(avant ?? null), apres: JSON.stringify(apres ?? null) };
+    upsertRaw(this.db, 'historique', h);
+  }
+  historique(opts = {}) {
+    const where = [], params = [];
+    if (opts.table) { where.push('table_nom = ?'); params.push(opts.table); }
+    if (opts.ligne) { where.push('ligne_id = ?'); params.push(opts.ligne); }
+    if (opts.action) { where.push('action = ?'); params.push(opts.action); }
+    const sql = `SELECT * FROM historique${where.length ? ' WHERE ' + where.join(' AND ') : ''} ORDER BY updated_at DESC LIMIT ${Math.min(2000, +opts.limite || 500)}`;
+    return select(this.db, sql, params).map(r => decode('historique', r));
+  }
+  saveMany(table, list, ctx) { return list.map(o => this.save(table, o, ctx)); }
+  remove(table, id, ctx = {}) {
     const cur = this.get(table, id);
-    if (!cur) return false;
+    if (!cur || cur.deleted) return false;
+    if (table === 'historique') throw new Error("l'historique ne se modifie pas");
     this.db.run(`UPDATE ${table} SET deleted = 1, updated_at = ?, origin = ? WHERE id = ?`, [stamp(), this.deviceId, id]);
+    if (!SANS_HISTORIQUE.has(table)) { const d = diff(table, cur, null); this._histo(table, id, 'suppression', d.avant, null, ctx.motif); }
     this._changed();
     return true;
   }
@@ -241,8 +298,23 @@ class Store {
       const dir = path.dirname(this.netPath);
       const okDir = await withTimeout(fsp.stat(dir).then(s => s.isDirectory()), 5000).catch(() => false);
       if (!okDir) throw new Error('Emplacement réseau inaccessible.');
+      // synchronisation périodique sans modification locale : on ne relit la base réseau que si elle a changé
+      if (reason === 'périodique' && !this.status.pending && this._netStat) {
+        const st = await withTimeout(fsp.stat(this.netPath), 5000).catch(() => null);
+        if (st && st.mtimeMs === this._netStat.mtimeMs && st.size === this._netStat.size) {
+          this.status.reachable = true; this.status.mode = 'reseau'; this.status.error = null; this.status.lastCheck = new Date().toISOString();
+          return { ok: true, recues: 0, envoyees: 0, inchangee: true };
+        }
+      }
       locked = await acquireLock(lock, this.deviceId);
       if (!locked) throw new Error('Base réseau verrouillée par un autre poste, nouvel essai plus tard.');
+      // écart d'horloge avec le serveur de fichiers (date du fichier verrou qui vient d'être créé)
+      const stl = await fsp.stat(lock).catch(() => null);
+      if (stl) {
+        const ecart = Date.now() - stl.mtimeMs;
+        this.status.horloge = Math.abs(ecart) > 5 * 60000 ? `L'horloge de cette tablette est décalée de ${Math.round(ecart / 60000)} min par rapport au serveur : régler la date et l'heure de Windows.` : null;
+        if (this.status.horloge) this.log(this.status.horloge);
+      }
       let net;
       const exists = await withTimeout(fsp.stat(this.netPath).then(() => true), 5000).catch(() => false);
       if (exists) {
@@ -250,14 +322,23 @@ class Store {
         net = new SQL.Database(buf);
       } else net = new SQL.Database();
       ensureSchema(net);
-      const { toA, toB } = merge(this.db, net);
-      if (toB > 0 || !exists) {
+      let conflits = 0;
+      const { toA, toB, futurs } = merge(this.db, net, { depuis: this.status.lastSync, onConflit: (t, perdante, gagnante) => {
+        conflits++;
+        const d = diff(t, decode(t, Object.assign({}, gagnante)), decode(t, Object.assign({}, perdante)));
+        this._histo(t, perdante.id, 'conflit', d.avant, d.apres, `Modification faite sur ce poste le ${perdante.updated_at} remplacée par celle du poste ${gagnante.origin} (${gagnante.updated_at}). « après » = version écartée.`);
+      } });
+      if (conflits) { this.status.conflits += conflits; this.log(`${conflits} conflit(s) de synchronisation : versions écartées conservées dans l'historique.`); }
+      if (futurs.length) this.log(`Attention : ${futurs.length} ligne(s) reçue(s) datée(s) de plus d'un jour dans le futur (poste ${[...new Set(futurs.map(f => f.origin))].join(', ')}) : horloge de ce poste à vérifier.`);
+      if (conflits) { const h = merge(net, this.db); void h; }   // envoie aussi les lignes d'historique des conflits
+      if (toB > 0 || conflits || !exists) {
         await backupDaily(this.netPath);
         const tmp = this.netPath + '.tmp-' + this.deviceId;
         await withTimeout(fsp.writeFile(tmp, Buffer.from(net.export())), 30000);
         await withTimeout(fsp.rename(tmp, this.netPath), 10000);
       }
       net.close();
+      this._netStat = await withTimeout(fsp.stat(this.netPath), 5000).then(s => ({ mtimeMs: s.mtimeMs, size: s.size })).catch(() => null);
       this.status.lastSync = new Date().toISOString();
       this.status.pending = false; this.status.error = null;
       this.setMeta('pending', '0'); this.setMeta('lastSync', this.status.lastSync);
@@ -324,4 +405,4 @@ async function backupDaily(netPath) {
   } catch (e) { /* sauvegarde facultative */ }
 }
 
-module.exports = { Store, SCHEMA, merge, ensureSchema, initSql, select, uuid };
+module.exports = { Store, SCHEMA, merge, ensureSchema, initSql, select, uuid, diff, observe, stamp };

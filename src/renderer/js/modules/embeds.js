@@ -2,15 +2,11 @@
    et modules prévus (contrôle d'ambiance, fiches réflexes) avec import Excel générique */
 'use strict';
 
-/* Injecte le clavier virtuel dans une page intégrée (même origine app://) */
-function injectVkbd(frame) {
-  frame.addEventListener('load', () => {
-    try {
-      const d = frame.contentDocument; if (!d || d.getElementById('vk')) return;
-      const s = d.createElement('script'); s.src = 'app://ui/js/vkbd.js'; d.head.appendChild(s);
-    } catch (e) { /* page d'une autre origine */ }
-  });
-}
+/* Pages intégrées servies par app://embed : origine distincte, sans accès à l'API de l'application.
+   Elles chargent elles-mêmes le clavier virtuel ; ?kb=0 le désactive. Échanges uniquement par messages. */
+const EMBED = 'app://embed/';
+const kb = () => (window.VKBD_ENABLED === false ? '&kb=0' : '');
+function injectVkbd() { /* clavier inclus dans les pages intégrées */ }
 
 const OUTILS = [
   ['t-nuc', '⚛', 'Nucléides', 'Fiches radionucléides, émissions, DPUI, recherche par raie'],
@@ -30,12 +26,12 @@ App.route('outils', {
       return;
     }
     v.innerHTML = `<div class="frame-bar"><div class="seg">${OUTILS.map(([id, ic, tt]) => `<button data-t="${id}" class="${id === p.t ? 'on' : ''}">${ic} ${tt}</button>`).join('')}</div></div>
-      <iframe class="embed" id="rp-frame" src="app://ui/embed/radioprotection.html?outil=${encodeURIComponent(p.t)}"></iframe>`;
+      <iframe class="embed" id="rp-frame" src="${EMBED}radioprotection.html?outil=${encodeURIComponent(p.t)}${kb()}"></iframe>`;
     const fr = $('#rp-frame', v); injectVkbd(fr);
     $$('.frame-bar button', v).forEach(b => b.onclick = () => {
       $$('.frame-bar button', v).forEach(x => x.classList.toggle('on', x === b));
       App.setParams({ t: b.dataset.t });
-      try { fr.contentWindow.tab(b.dataset.t); } catch (e) { fr.src = 'app://ui/embed/radioprotection.html?outil=' + b.dataset.t; }
+      fr.contentWindow.postMessage({ type: 'outil', id: b.dataset.t }, 'app://embed');
     });
   }
 });
@@ -51,11 +47,11 @@ App.route('strategie', {
     const t = p.t || 'strat';
     v.innerHTML = `<div class="frame-bar"><div class="seg"><button data-t="strat" class="${t === 'strat' ? 'on' : ''}">🎯 Stratégie de mesure</button><button data-t="miaro" class="${t === 'miaro' ? 'on' : ''}">⌖ MIARO Contamination</button></div>
       <span style="flex:1"></span>${t === 'strat' ? `<button class="btn sm" id="b-imp">Importer un JSON dans la base</button><button class="btn sm pri" id="b-pub">Enregistrer dans la base</button>` : ''}</div>
-      <iframe class="embed" id="st-frame" src="${t === 'strat' ? 'app://ui/embed/strategie.html' : 'app://ui/embed/radioprotection.html?outil=t-miaro'}"></iframe>`;
+      <iframe class="embed" id="st-frame" src="${t === 'strat' ? EMBED + 'strategie.html?x=1' + kb() : EMBED + 'radioprotection.html?outil=t-miaro' + kb()}"></iframe>`;
     const fr = $('#st-frame', v); injectVkbd(fr);
     $$('.frame-bar .seg button', v).forEach(b => b.onclick = () => { App.setParams({ t: b.dataset.t }); App.render(); });
     if (t !== 'strat') return;
-    const reset = () => { try { fr.contentWindow.postMessage({ type: 'strategie-reset-local' }, '*'); } catch (e) { fr.src = fr.src; } };
+    const reset = () => { fr.contentWindow.postMessage({ type: 'strategie-reset-local' }, 'app://embed'); };
     $('#b-imp', v).onclick = async () => {
       const j = await api.readJson(); if (!j) return;
       const d = j.data;
@@ -65,14 +61,14 @@ App.route('strategie', {
     };
     $('#b-pub', v).onclick = () => {
       const onMsg = async e => {
-        if (!e.data || e.data.type !== 'strategie-data') return;
+        if (e.origin !== 'app://embed' || e.source !== fr.contentWindow || !e.data || e.data.type !== 'strategie-data') return;
         window.removeEventListener('message', onMsg);
         if (!e.data.modified) return UI.toast('Aucune modification par rapport aux données de la base.');
         if (!await UI.confirm('Enregistrer les données modifiées (onglet « Données appareils ») dans la base partagée ? Elles deviendront la référence pour tous les utilisateurs.', { ok: 'Enregistrer' })) return;
         await api.setParam('strategie_data', e.data.data); UI.toast('Données enregistrées dans la base.', 'ok'); reset();
       };
       window.addEventListener('message', onMsg);
-      fr.contentWindow.postMessage({ type: 'strategie-get' }, '*');
+      fr.contentWindow.postMessage({ type: 'strategie-get' }, 'app://embed');
     };
   }
 });
@@ -88,7 +84,7 @@ function futureModule(key, title, intro) {
         ${UI.table([{ l: 'Fichier', f: r => `<b>${esc(r.nom)}</b>` }, { l: 'Feuilles', f: r => ((r.donnees || {}).sheets || []).map(s => `<span class="tag">${esc(s.name)} (${s.rows.length} l.)</span>`).join('') }, { l: 'Importé le', f: r => UI.dateTime((r.donnees || {}).date) }],
           L, { click: true, empty: 'Aucun fichier importé.' })}</div>`;
       $('#b-imp', v).onclick = async () => {
-        const x = await api.readExcel(); if (!x) return;
+        const x = await lireExcel(); if (!x) return;
         const sheets = x.sheets.map(s => ({ name: s.name, rows: s.rows.filter(r => r.some(c => c !== null && c !== '')).slice(0, 2000) }));
         await api.save('imports', { module: key, nom: x.name, donnees: { date: new Date().toISOString(), sheets } });
         UI.toast('Fichier importé.', 'ok'); App.render();
