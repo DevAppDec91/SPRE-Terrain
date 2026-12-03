@@ -1,0 +1,122 @@
+/* Test d'interface de bout en bout (Electron + Playwright, sous Xvfb) : xvfb-run node test/ui_smoke.js */
+'use strict';
+const { _electron: electron } = require('playwright-core');
+const path = require('path'), fs = require('fs'), os = require('os');
+const OUT = process.env.SHOTS || '/tmp/shots'; fs.mkdirSync(OUT, { recursive: true });
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'spre-ui-'));
+const NET = path.join(DATA, 'partage'); fs.mkdirSync(NET);
+const F7 = '/mnt/user-data/uploads/df0aa5b6-F7-SPRE-DIR-PR-006.xlsx', ZON = '/mnt/user-data/uploads/32db83d2-Zonage.xlsx';
+const errors = [];
+(async () => {
+  fs.writeFileSync(path.join(DATA, 'config.json'), JSON.stringify({ fullscreen: false, deviceName: 'TEST' }));
+  const app = await electron.launch({ executablePath: require('electron'), args: [process.env.APP_PATH || path.join(__dirname, '..'), '--no-sandbox'], env: Object.assign({}, process.env, { SPRE_DATA_DIR: DATA }) });
+  const win = await app.firstWindow();
+  win.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  win.on('pageerror', e => errors.push('pageerror: ' + e.message));
+  await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.setFullScreen(false); w.setSize(1280, 800); });
+  const shot = async n => { await win.waitForTimeout(400); await win.screenshot({ path: path.join(OUT, n + '.png') }); };
+  const mockOpen = f => app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }); }, f);
+  await app.evaluate(({ dialog, shell }, out) => { dialog.showSaveDialog = async (w, o) => ({ canceled: false, filePath: out + '/' + String((o && o.defaultPath) || 'x').split(/[\\/]/).pop() }); shell.openPath = async () => ''; }, OUT);
+  await win.waitForSelector('.tile');
+  await shot('01_accueil');
+
+  // configuration de la base réseau
+  await win.click('#st-db'); await win.waitForSelector('#c-net');
+  await win.fill('#c-net', path.join(NET, 'spre_terrain.sqlite'));
+  await win.click('#c-test'); await win.waitForTimeout(300);
+  await win.click('#c-save'); await win.waitForTimeout(1500);
+  await shot('02_config_base');
+
+  // installation
+  await win.click('#b-home'); await win.click('[data-go=installations]'); await win.click('#b-new');
+  await win.fill('[data-k=nom]', 'OSIRIS'); await win.fill('[data-k=inb]', 'INB 40'); await win.fill('[data-k=batiment]', '635F');
+  await win.selectOption('[data-k=classement]', 'EIP');
+  await win.click('#b-save'); await win.waitForSelector('#b-new');
+  // émissaire avec 2 surveillances
+  await win.click('#b-new'); await win.fill('.modal [data-k=nom]', 'Cheminée principale'); await win.fill('.modal [data-k=repere]', 'E1');
+  await win.click('.modal #sv-chips >> text=PIAFF'); await win.click('.modal #sv-chips >> text=Barboteur C14');
+  await win.fill('.modal [data-surv=ts-piaff] [data-k=appareil]', 'PIAFF-0042');
+  await win.fill('.modal [data-surv=ts-barb-c14] [data-k=appareil]', 'HAG-7000-118');
+  await shot('03_emissaire');
+  await win.click('.modal .btn.pri'); await win.waitForTimeout(500);
+  await shot('04_emissaires');
+
+  // agent
+  await win.click('#b-home'); await win.click('[data-go=agents]'); await win.click('#b-new');
+  await win.fill('.modal [data-k=nom]', 'Curie'); await win.fill('.modal [data-k=prenom]', 'Marie'); await win.fill('.modal [data-k=matricule]', 'A001');
+  await win.click('.modal [data-k=installations] >> text=OSIRIS');
+  await win.click('.modal .btn.pri'); await win.waitForTimeout(400);
+  await win.selectOption('#op-sel', { label: '👤 CURIE Marie' });
+  await shot('05_agents');
+
+  // suivi : import F7 puis saisie avec changement d'appareil
+  await win.click('#b-home'); await win.click('[data-go=suivi]'); await win.waitForSelector('#b-imp');
+  await mockOpen(F7); await win.click('#b-imp');
+  await win.click('.modal .tile >> text=PIAFF avec report in situ');
+  await win.waitForSelector('#imp-par'); await shot('06_import_f7');
+  await win.click('.modal .btn.pri'); await win.waitForTimeout(800);
+  const rows = await win.$$eval('#s-tab tbody tr', r => r.length);
+  console.log('lignes de suivi après import :', rows);
+  // saisie du 1er relevé puis du 2e avec changement d'appareil
+  await win.click('#s-tab tbody tr:nth-child(1)'); await win.waitForSelector('.modal [data-k=releve]');
+  await win.click('.modal [data-k=releve]'); await win.waitForSelector('#vk.vk-on'); await shot('07_clavier_num');
+  for (const k of ['1', '0', '0', '0']) await win.click(`#vk button[data-c="${k}"]`);
+  await win.click('#vk [data-a=ok]');
+  await win.click('.modal .btn.pri'); await win.waitForTimeout(500);
+  await win.click('#s-tab tbody tr:nth-child(2)'); await win.waitForSelector('.modal [data-k=changement]');
+  await win.check('.modal [data-k=changement]');
+  await win.fill('.modal [data-k=ancien_final]', '1250'); await win.fill('.modal [data-k=nouvel_appareil]', 'PIAFF-0057');
+  await win.fill('.modal [data-k=nouveau_initial]', '0'); await win.fill('.modal [data-k=releve]', '210');
+  await win.dispatchEvent('.modal [data-k=releve]', 'change');
+  await shot('08_changement_appareil');
+  await win.click('.modal .btn.pri'); await win.waitForTimeout(600);
+  await shot('09_suivi_piaff');
+  // date : calendrier
+  await win.click('#b-add'); await win.click('.modal [data-k=date]'); await win.waitForSelector('#vk .vk-cal'); await shot('10_calendrier');
+  await win.click('#vk [data-a=hide]'); await win.click('.modal [data-k=commentaire]'); await win.waitForSelector('#vk.vk-on .vk-row'); await shot('11_clavier_texte');
+  await win.click('.modal [data-x]');
+  // barboteur
+  await win.click('#s-type button:nth-child(2)'); await win.waitForTimeout(400);
+  await win.click('#b-add'); await win.fill('.modal [data-k=date]', '2026-01-02'); await win.fill('.modal [data-k=releve]', '10');
+  await win.click('.modal .btn.pri'); await win.waitForTimeout(400);
+  await win.click('#b-add'); await win.fill('.modal [data-k=date]', '2026-01-09'); await win.fill('.modal [data-k=releve]', '13,3');
+  for (let i = 0; i < 4; i++) await win.fill(`.modal [data-k=bib${i}]`, String(140 + i));
+  await win.click('.modal [data-k=sequence] [data-v=Oui]'); await win.dispatchEvent('.modal [data-k=releve]', 'change');
+  await shot('12_barboteur_saisie');
+  await win.click('.modal .btn.pri'); await win.waitForTimeout(500);
+  await win.selectOption('#s-an', '2026'); await win.waitForTimeout(400);
+  await shot('13_suivi_barboteur');
+  await win.click('#b-pdf'); await win.waitForTimeout(2500);
+
+  // requalification F11
+  await win.click('#b-home'); await win.click('[data-go=requalifs]'); await win.click('#b-new'); await win.waitForSelector('[data-k=emissaire_id]');
+  await win.selectOption('[data-k=emissaire_id]', { index: 1 }); await win.waitForTimeout(300);
+  for (const b of await win.$$('.f11 tbody .seg button[data-v=Oui]')) await b.click();
+  await win.click('[data-k=etat_final] [data-v=Oui]');
+  const c = await win.$('canvas[data-sigc=operateur]'); const bb = await c.boundingBox();
+  await win.mouse.move(bb.x + 20, bb.y + 60); await win.mouse.down(); await win.mouse.move(bb.x + 120, bb.y + 30, { steps: 8 }); await win.mouse.move(bb.x + 220, bb.y + 80, { steps: 8 }); await win.mouse.up();
+  await shot('14_f11'); await win.evaluate(() => document.querySelector('#view').scrollTo(0, 99999)); await shot('15_f11_bas');
+  await win.click('#b-save'); await win.waitForTimeout(500);
+  await win.click('#b-pdf'); await win.waitForTimeout(2500);
+
+  // zonage
+  await win.click('#b-home'); await win.click('[data-go=zonage]'); await mockOpen(ZON); await win.click('#b-imp'); await win.waitForSelector('#z-rep');
+  await win.click('.modal .btn.pri'); await win.waitForTimeout(600); await shot('16_zonage');
+
+  // stratégie & outils
+  await win.click('#b-home'); await win.click('[data-go=strategie]'); await win.waitForTimeout(2500); await shot('17_strategie');
+  const fr = win.frameLocator('#st-frame');
+  await fr.locator('#i-mb').click(); await win.waitForTimeout(400); await shot('18_strategie_clavier');
+  await win.click('#b-home'); await win.click('[data-go=outils]'); await shot('19_outils');
+  await win.click('.tile[data-t=t-dec]'); await win.waitForTimeout(3500); await shot('20_outil_decroissance');
+  await win.click('.frame-bar button[data-t=t-gf]'); await win.waitForTimeout(3000); await win.frameLocator('#rp-frame').frameLocator('#t-gf-frame').locator('input').first().click(); await win.waitForTimeout(500); await shot('21_outil_gamma');
+  await win.click('.frame-bar button[data-t=t-nuc]'); await win.waitForTimeout(1000); await shot('22_outil_nucleides');
+
+  await win.click('#b-home'); await win.waitForTimeout(400); await shot('23_accueil_final');
+  await win.click('#st-wifi'); await win.waitForTimeout(500); await shot('24_wifi');
+  const st = await win.evaluate(() => api.status());
+  console.log('état base :', JSON.stringify(st.db));
+  console.log('fichier réseau :', fs.existsSync(path.join(NET, 'spre_terrain.sqlite')), 'PDF :', fs.readdirSync(OUT).filter(f => f.endsWith('.pdf')));
+  await app.close();
+  console.log('erreurs console :', errors.length ? errors : 'aucune');
+})().catch(async e => { console.error('ÉCHEC', e); console.log('erreurs console :', errors); process.exit(1); });

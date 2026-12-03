@@ -1,0 +1,73 @@
+# SPRE Terrain 1.0.2
+
+Application Electron portable pour tablette tactile Windows : suivi des émissaires, requalification des barboteurs, zonage RP, stratégie de mesure / MIARO, outils de radioprotection.
+
+## Installation sur la tablette
+
+SPRE Terrain est compilé et publié comme Mes Tâches : par GitHub Actions sur une machine Windows, dans le dépôt https://github.com/decmike91/suivi-tache (dossier `spre-terrain/`). Les versions se téléchargent dans les **Releases** dont le nom commence par « SPRE Terrain » (tag `spre-vX.Y.Z`).
+
+1. Téléchargez `SPRE_Terrain-<version>-windows-x64.zip` depuis la release.
+2. Décompressez-le dans un dossier, par exemple `C:\Outils\SPRE_Terrain`. Aucun droit administrateur n'est nécessaire.
+3. Lancez `SPRE_Terrain\SPRE_Terrain.exe`, puis Configuration → Poste & journal → **Créer un raccourci sur le Bureau**.
+4. Le dossier `SPRE_Terrain_donnees` est créé à côté de `SPRE_Terrain.exe`. Il contient config.json, la base locale, le journal et le logo.
+5. Dans **Configuration → Base de données**, saisissez le chemin du fichier de la base réseau, par exemple `\\serveur\partage\SPRE\spre_terrain.sqlite`. Faites « Tester l'emplacement » puis « Enregistrer ».
+6. Dans **Configuration → WiFi**, le réseau cible est `einstein`. Son profil doit exister dans Windows : on le crée une fois en se connectant à la main.
+
+**Si un antivirus bloque quand même le programme** (Norton « Unproven », SmartScreen) : excluez le dossier **avant** d'y enregistrer et décompresser le zip (Norton → Paramètres → Antivirus → Analyses et risques → Exclusions / Faibles risques → « Éléments à exclure de la détection Auto-Protect, … SONAR et Download Intelligence » → Ajouter des dossiers). Si le fichier est déjà en quarantaine : Sécurité → Historique → Quarantaine → *Restaurer et exclure ce fichier*. SmartScreen : *Informations complémentaires* → *Exécuter quand même*.
+
+## Mettre à jour
+
+Quittez SPRE Terrain (Configuration → Poste & journal → Quitter l'application), puis remplacez le dossier `SPRE_Terrain` par celui de la nouvelle version **en gardant le dossier `SPRE_Terrain_donnees`** (ou copiez-le à côté du nouveau `SPRE_Terrain.exe`). Vos données, la configuration réseau et le raccourci sont conservés.
+
+## Publier une nouvelle version
+
+Changer `version` dans `spre-terrain/package.json`, pousser sur `main`, puis lancer le workflow **SPRE Terrain : build et release** (Actions → Run workflow) avec le tag `spre-vX.Y.Z`, ou pousser ce tag. Le workflow lance les tests, compile sous Windows (electron-builder, icône et informations de version intégrées à l'exe), signe avec SignPath si une configuration d'artefact `SIGNPATH_SPRE_ARTIFACT_CONFIGURATION_SLUG` est définie, puis publie le zip dans la release.
+
+## Fonctionnement réseau / local
+
+- La tablette lit et écrit toujours dans sa **base locale**. L'application reste donc utilisable hors réseau.
+- Toutes les 10 s, l'application vérifie que l'emplacement réseau est accessible :
+  - **Mode réseau** (pastille verte) : chaque modification est envoyée dans les 2 s. Les modifications des autres tablettes sont récupérées selon l'intervalle réglé (60 s par défaut).
+  - **Mode local** (pastille rouge) : bascule automatique quand le réseau est perdu. Les modifications restent « en attente ».
+  - **Reconnexion** : la synchronisation est lancée automatiquement, et aussi dès que le WiFi `einstein` revient.
+- La fusion se fait ligne par ligne et la modification la plus récente l'emporte. Les suppressions sont propagées. Un verrou (`.lock`) empêche deux tablettes d'écrire la base réseau en même temps.
+- Une sauvegarde quotidienne de la base réseau est faite dans `sauvegardes\` à côté du fichier (30 jours conservés).
+- Les horloges des tablettes doivent être à l'heure (synchronisation Windows), parce que la règle « la plus récente l'emporte » se base sur l'heure.
+
+## WiFi
+
+Toutes les 15 s, l'application lit l'état WiFi avec `netsh wlan show interfaces`. Si la tablette n'est pas connectée à `einstein` et que ce réseau est visible (`netsh wlan show networks`), elle lance `netsh wlan connect`. En cas d'échecs répétés, les tentatives sont espacées jusqu'à 2 min. L'état, le signal, les réseaux visibles et les profils enregistrés sont affichés dans Configuration → WiFi.
+
+## Modules
+
+| Module | Contenu |
+|---|---|
+| Suivi des émissaires | Fiche F7 adaptée au type de prélèvement, définie par le profil du type de surveillance : PIAFF (compteur m³ ou horaire), barboteurs C14/H3 (4 biberons, séquence 07), aérosol, gaz, radon et irradiation (relevé de valeur). Calcul de la durée, du volume de la période, des volumes attendus min/max, des conformités, du débit réel et du débit SARA. **Changement d'appareil** : volume = (relevé final de l'ancien − relevé précédent) + (relevé du nouveau − relevé initial du nouveau), avec contrôle de conformité sur le total et mise à jour de l'appareil de l'émissaire. Génération du planning, import d'une fiche F7 Excel existante (4 feuilles reconnues), export Excel et PDF. |
+| Requalification barboteurs | Fiche F11 complète (MARC 7000 / HAG 7000) : préremplissage depuis l'émissaire, OUI/NON, observations, état final, visas avec **signature tactile**, mention EIP / non EIP, PDF au format de la fiche. |
+| Zonage RP | Import du classeur de zonage : les colonnes de la fiche sont reportées sur les lignes des locaux. La zone est calculée avec la formule du classeur ; on peut imposer une zone. Recherche, édition, export Excel et PDF. |
+| Stratégie de mesure / MIARO | Page Stratégie de mesure v2.5 intégrée. Ses données de référence (appareils, rendements, surfaces) sont dans la base partagée : « Importer un JSON dans la base » et « Enregistrer dans la base ». Le fichier `strategie_mesure_donnees.json` fourni sert de données initiales. L'onglet MIARO Contamination est repris de Radioprotection v1.16. |
+| Outils radioprotection | Nucléides, Décroissance, Débit de dose, Dose labo, Activité surfacique et Gamma (GammaFinder), extraits de Radioprotection v1.16 sans modification des calculs. |
+| Contrôle d'ambiance, Fiches réflexes | Modules prévus. L'import et la consultation de fichiers Excel sont déjà possibles. |
+| Référentiel | Agents (nom, prénom, matricule, fonction, affectation à plusieurs installations et/ou groupes), groupes d'installations, installations (émissaires avec plusieurs surveillances, répertoire des plans avec visionneuse, balises avec coefficient et EIP/AIP), types de surveillance (liste de choix modifiable et profil de calcul). |
+
+Clavier virtuel : il s'ouvre automatiquement selon le champ (pavé numérique, calendrier, AZERTY avec accents et symboles), y compris dans les pages intégrées. On peut le désactiver dans Configuration → Interface.
+
+## Développement
+
+```
+npm install
+npm start                 # lancer en développement
+npm test                  # tests des calculs, de l'import F7, de la fusion des bases et de l'analyse netsh
+xvfb-run node test/ui_smoke.js   # test d'interface de bout en bout (Linux)
+npm run build:win         # compile dist/win-unpacked (sous Windows : exe avec icône et informations de version)
+node tools/prepare_embeds.js     # régénère les pages intégrées à partir de sources/ (fichiers d'origine non versionnés)
+```
+
+Arborescence : `src/main` contient le processus principal (base sql.js, synchronisation, WiFi, import Excel). `src/renderer` contient l'interface (modules dans `js/modules`, clavier dans `js/vkbd.js`). `src/shared/calc.js` regroupe les calculs F7 et la formule de zonage.
+
+## Points à valider sur site
+
+- Le chemin réel du partage réseau et les droits d'écriture des comptes des tablettes.
+- Le profil WiFi `einstein` : type d'authentification, et s'il est enregistré pour « tous les utilisateurs ».
+- La formule de zonage reprise du classeur : au-delà de 4 000 (dose mensuelle), le classement se fait selon le DeD ambiant (< 2 000 → ZCJ, < 100 000 → ZCO).
+- Le débit théorique à renseigner pour les surveillances Aérosol et Gaz de chaque émissaire.

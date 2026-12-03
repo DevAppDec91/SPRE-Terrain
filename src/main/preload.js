@@ -1,0 +1,17 @@
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+const inv = (ch) => (...a) => ipcRenderer.invoke(ch, ...a);
+contextBridge.exposeInMainWorld('api', {
+  list: inv('db:list'), get: inv('db:get'), save: inv('db:save'), saveMany: inv('db:saveMany'), remove: inv('db:remove'),
+  getParam: inv('param:get'), setParam: inv('param:set'),
+  syncNow: inv('sync:now'), netCheck: inv('net:check'), netTest: inv('net:test'),
+  status: inv('status:get'), getConfig: inv('config:get'), setConfig: inv('config:set'),
+  wifiScan: inv('wifi:scan'), wifiConnect: inv('wifi:connect'), wifiTick: inv('wifi:tick'),
+  openFile: inv('dialog:openFile'), openDir: inv('dialog:openDir'), saveFileDialog: inv('dialog:saveFile'),
+  readExcel: inv('excel:read'), writeExcel: inv('excel:write'), readJson: inv('json:read'),
+  listFiles: inv('file:list'), openPath: inv('shell:open'),
+  savePdf: inv('pdf:save'), print: inv('print'),
+  exportDb: inv('db:exportCopy'), importDb: inv('db:importMerge'), setLogo: inv('logo:set'),
+  quit: inv('app:quit'), createShortcut: inv('app:shortcut'), openDataDir: inv('app:openDataDir'),
+  on: (ch, fn) => { const ok = ['status', 'data-changed', 'log']; if (!ok.includes(ch)) return; ipcRenderer.on(ch, (e, p) => fn(p)); }
+});

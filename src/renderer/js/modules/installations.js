@@ -1,0 +1,188 @@
+/* Installations : général, émissaires (choix des surveillances), balises (coefficients, EIP/AIP), plans */
+'use strict';
+const CLASSEMENTS = [{ v: 'EIP', l: 'EIP' }, { v: 'AIP', l: 'AIP' }, { v: 'Non EIP', l: 'Non EIP / non AIP' }];
+const clsBadge = c => c ? `<span class="badge ${c === 'EIP' ? 'b-bad' : c === 'AIP' ? 'b-warn' : 'b-mut'}">${esc(c)}</span>` : '<span class="muted">—</span>';
+
+App.route('installations', {
+  title: 'Installations',
+  async render(v) {
+    v.innerHTML = `<div class="wrap"><div class="bar"><input type="text" id="q" placeholder="Rechercher…" style="max-width:380px"><span class="sp"></span><button class="btn pri" id="b-new">＋ Nouvelle installation</button></div><div id="lst"></div></div>`;
+    const paint = () => {
+      const q = UI.norm($('#q', v).value);
+      const L = Ref.inst.filter(i => !q || UI.norm([i.nom, i.inb, i.batiment].join(' ')).includes(q));
+      $('#lst', v).innerHTML = UI.table([
+        { l: 'Installation', f: i => `<b>${esc(i.nom)}</b>` }, { l: 'INB / ICPE', k: 'inb' }, { l: 'Bâtiment', k: 'batiment' }, { l: 'Classement', f: i => clsBadge(i.classement) },
+        { l: 'Émissaires', n: true, f: i => Ref.emisOfInst(i.id).length }, { l: 'Plans', f: i => i.rep_plans ? '📁' : '' }
+      ], L, { click: true, empty: 'Aucune installation : utilise « ＋ Nouvelle installation ».' });
+      $$('#lst tr.click', v).forEach(tr => tr.onclick = () => App.go('installation', { id: L[+tr.dataset.i].id }));
+    };
+    $('#q', v).oninput = paint;
+    $('#b-new', v).onclick = () => App.go('installation', { id: null, tab: 'gen' });
+    paint();
+  }
+});
+
+const INST_FIELDS = [
+  { k: 'nom', l: "Nom de l'installation", req: true }, { k: 'inb', l: 'INB / ICPE' }, { k: 'batiment', l: 'Bâtiment(s)' },
+  { k: 'classement', l: 'Classement', t: 'select', opts: CLASSEMENTS },
+  { k: 'rep_plans', l: 'Répertoire des plans', t: 'dir', wide: true, ph: '\\\\serveur\\partage\\plans\\installation', hint: 'Dossier (local ou réseau) contenant les plans : PDF, images.' },
+  { k: 'commentaire', l: 'Commentaire', t: 'textarea' }
+];
+
+App.route('installation', {
+  title: p => p.id ? ((Ref.instOf(p.id) || {}).nom || 'Installation') : 'Nouvelle installation',
+  async render(v, p) {
+    const inst = p.id ? await api.get('installations', p.id) : {};
+    const tab = p.tab || 'gen';
+    const tabs = [['gen', 'Général'], ['emis', 'Émissaires'], ['bal', 'Balises'], ['plans', 'Plans']];
+    v.innerHTML = `<div class="wrap"><div class="tabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}" ${!p.id && k !== 'gen' ? 'disabled style="opacity:.4"' : ''}>${l}</button>`).join('')}</div><div id="pane"></div></div>`;
+    $$('.tabs button', v).forEach(b => b.onclick = () => { if (!p.id && b.dataset.t !== 'gen') return; App.setParams({ tab: b.dataset.t }); App.render(); });
+    const pane = $('#pane', v);
+    if (tab === 'gen') return genPane(pane, inst, p);
+    if (tab === 'emis') return emisPane(pane, inst);
+    if (tab === 'bal') return balPane(pane, inst);
+    if (tab === 'plans') return plansPane(pane, inst);
+  }
+});
+
+function genPane(pane, inst, p) {
+  pane.innerHTML = `<div class="card">${UI.form(INST_FIELDS, inst)}</div><div class="bar">${p.id ? '<button class="btn danger" id="b-del">Supprimer l\'installation</button>' : ''}<span class="sp"></span><button class="btn pri" id="b-save">Enregistrer</button></div>`;
+  UI.bind(pane, () => { App.dirty = true; });
+  $('#b-save', pane).onclick = async () => {
+    const val = UI.read(pane, INST_FIELDS);
+    if (!val.nom) return UI.toast("Le nom de l'installation est obligatoire.", 'bad');
+    const s = await api.save('installations', Object.assign(p.id ? { id: p.id } : {}, val));
+    await Ref.load(); App.dirty = false; UI.toast('Installation enregistrée.', 'ok');
+    App.cur.params = { id: s.id, tab: p.id ? 'gen' : 'emis' }; App.render();
+  };
+  const del = $('#b-del', pane);
+  if (del) del.onclick = async () => {
+    const n = Ref.emisOfInst(p.id).length;
+    if (!await UI.confirm(`Supprimer l'installation « ${esc(inst.nom)} »${n ? ` et ses ${n} émissaire(s)` : ''} ?`, { ok: 'Supprimer', danger: true })) return;
+    for (const e of Ref.emisOfInst(p.id)) await api.remove('emissaires', e.id);
+    for (const b of await api.list('balises', { where: { installation_id: p.id } })) await api.remove('balises', b.id);
+    await api.remove('installations', p.id); await Ref.load(); App.back();
+  };
+}
+
+/* ---------- Émissaires ---------- */
+function survLabel(s) { const t = Ref.typeOf(s.type_id); return t ? t.nom : '?'; }
+async function emisPane(pane, inst) {
+  const L = Ref.emisOfInst(inst.id);
+  pane.innerHTML = `<div class="bar"><span class="muted">Chaque émissaire peut avoir plusieurs surveillances ; débit, tolérance et appareil se précisent par surveillance.</span><span class="sp"></span><button class="btn pri" id="b-new">＋ Nouvel émissaire</button></div>
+    ${UI.table([
+      { l: 'Émissaire', f: e => `<b>${esc(e.nom)}</b>` }, { l: 'Repère', k: 'repere' }, { l: 'Classement', f: e => clsBadge(e.classement) },
+      { l: 'Surveillances', f: e => (e.surveillances || []).map(s => `<span class="tag">${esc(survLabel(s))}${s.appareil ? ' · ' + esc(s.appareil) : ''}</span>`).join('') || '—' },
+      { l: '', f: e => `<button class="btn sm" data-suivi="${e.id}">Suivi →</button>` }
+    ], L, { click: true, empty: 'Aucun émissaire.' })}`;
+  $$('tr.click', pane).forEach(tr => tr.onclick = (ev) => {
+    const b = ev.target.closest('[data-suivi]');
+    if (b) return App.go('suivi', { inst: inst.id, emis: b.dataset.suivi });
+    editEmissaire(inst, L[+tr.dataset.i]);
+  });
+  $('#b-new', pane).onclick = () => editEmissaire(inst, null);
+}
+
+function survBlock(s, t) {
+  const p = (t && t.profil) || {};
+  const f = [
+    { k: 'appareil', l: 'Appareil / n° de série', ph: p.appareil || '' },
+    ...(p.compteur !== 'aucun' ? [
+      { k: 'compteur', l: 'Type de compteur', t: 'select', opts: COMPTEURS.filter(c => c.v !== 'aucun'), empty: true, hint: 'Vide : ' + ((COMPTEURS.find(c => c.v === p.compteur) || {}).l || '') },
+      { k: 'debit_th', l: 'Débit théorique (m³/h)', t: 'num', ph: p.debit_th ? String(p.debit_th).replace('.', ',') : 'à renseigner' },
+      { k: 'tolerance', l: 'Tolérance volume (%)', t: 'num', ph: p.tolerance !== undefined ? String(p.tolerance * 100).replace('.', ',') : '' }] : []),
+    ...(p.nb_biberons > 0 ? [{ k: 'liquide', l: 'Liquide', t: 'select', opts: ['Eau', 'Soude'], ph: p.liquide }] : []),
+    { k: 'mise_service', l: 'Mise en service', t: 'date' }
+  ];
+  const vals = Object.assign({}, s, { tolerance: s.tolerance !== undefined && s.tolerance !== null ? s.tolerance * 100 : null });
+  return `<div class="subcard" data-surv="${t.id}"><b>${esc(t.nom)}</b> <span class="muted small">— ${profilResume(p)}</span><div style="margin-top:8px">${UI.form(f, vals)}</div></div>`;
+}
+function editEmissaire(inst, e) {
+  const isNew = !e; e = e || { surveillances: [] };
+  const F = [{ k: 'nom', l: "Nom de l'émissaire", req: true }, { k: 'repere', l: 'Repère / n° (E…)' }, { k: 'classement', l: 'Classement', t: 'select', opts: CLASSEMENTS }, { k: 'commentaire', l: 'Commentaire' }];
+  const sel = new Set((e.surveillances || []).map(s => s.type_id));
+  const body = `${UI.form(F, e)}
+    <h3 style="margin:18px 0 8px">Surveillances (plusieurs choix possibles)</h3>
+    <div class="chips" id="sv-chips">${Ref.types.map(t => `<button type="button" class="c ${sel.has(t.id) ? 'on' : ''}" data-tid="${t.id}">${esc(t.nom)}</button>`).join('')}</div>
+    <div id="sv-blocks"></div>`;
+  const m = UI.modal({
+    title: isNew ? 'Nouvel émissaire · ' + inst.nom : 'Émissaire · ' + e.nom, body, wide: true,
+    buttons: [...(isNew ? [] : [{ label: 'Supprimer', cls: 'danger', onClick: async () => { if (!await UI.confirm('Supprimer cet émissaire ? Les relevés de suivi sont conservés dans la base.', { ok: 'Supprimer', danger: true })) return false; await api.remove('emissaires', e.id); await Ref.load(); App.render(); } }]),
+      '|', { label: 'Annuler' },
+      { label: 'Enregistrer', cls: 'pri', onClick: async (mm) => {
+        const val = UI.read(mm.body, F);
+        if (!val.nom) { UI.toast('Nom obligatoire.', 'bad'); return false; }
+        const survs = [];
+        for (const blk of $$('[data-surv]', mm.body)) {
+          const tid = blk.dataset.surv, old = (e.surveillances || []).find(s => s.type_id === tid) || {};
+          const s = Object.assign({}, old, { type_id: tid });
+          for (const inp of $$('[data-k]', blk)) {
+            const k = inp.dataset.k;
+            s[k] = ['debit_th', 'tolerance'].includes(k) ? Calc.num(inp.value) : inp.value.trim();
+          }
+          if (s.tolerance !== null && s.tolerance !== undefined) s.tolerance = s.tolerance / 100;
+          survs.push(s);
+        }
+        await api.save('emissaires', Object.assign(isNew ? {} : { id: e.id }, val, { installation_id: inst.id, surveillances: survs }));
+        await Ref.load(); UI.toast('Émissaire enregistré.', 'ok'); App.render();
+      } }]
+  });
+  const blocks = $('#sv-blocks', m.body);
+  const paintBlocks = () => {
+    const keep = {};
+    $$('[data-surv]', blocks).forEach(b => { const o = {}; $$('[data-k]', b).forEach(i => o[i.dataset.k] = i.value); keep[b.dataset.surv] = o; });
+    const on = $$('#sv-chips .c.on', m.body).map(c => c.dataset.tid);
+    blocks.innerHTML = on.map(tid => survBlock((e.surveillances || []).find(s => s.type_id === tid) || { type_id: tid }, Ref.typeOf(tid))).join('');
+    for (const [tid, o] of Object.entries(keep)) { const b = $(`[data-surv="${tid}"]`, blocks); if (b) for (const [k, val] of Object.entries(o)) { const i = $(`[data-k="${k}"]`, b); if (i) i.value = val; } }
+  };
+  UI.bind(m.body);
+  $('#sv-chips', m.body).addEventListener('click', ev => { const c = ev.target.closest('.c'); if (!c) return; c.classList.toggle('on'); paintBlocks(); });
+  paintBlocks();
+}
+
+/* ---------- Balises ---------- */
+const BAL_TYPES = ['Aérosol', 'Gaz', 'Iode', 'Tritium', 'Débit de dose (gamma)', 'Neutron', 'Contamination', 'Autre'];
+async function balPane(pane, inst) {
+  const L = (await api.list('balises', { where: { installation_id: inst.id } })).sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'));
+  pane.innerHTML = `<div class="bar"><span class="muted">${L.length} balise(s)</span><span class="sp"></span><button class="btn" id="b-xl">Exporter Excel</button><button class="btn pri" id="b-new">＋ Nouvelle balise</button></div>
+    ${UI.table([
+      { l: 'Balise', f: b => `<b>${esc(b.nom)}</b>` }, { l: 'Type', k: 'type' }, { l: 'N° / série', k: 'numero' }, { l: 'Emplacement', k: 'emplacement' },
+      { l: 'Coefficient', n: true, f: b => UI.fmt(Calc.num(b.coefficient), 6) }, { l: 'EIP / AIP', f: b => clsBadge(b.classement) }, { l: 'Commentaire', k: 'commentaire' }
+    ], L, { click: true, empty: 'Aucune balise.' })}<datalist id="dl-bal">${BAL_TYPES.map(t => `<option value="${esc(t)}">`).join('')}</datalist>`;
+  const F = [{ k: 'nom', l: 'Nom / repère de la balise', req: true }, { k: 'type', l: 'Type', list: 'dl-bal' }, { k: 'numero', l: 'N° de série' }, { k: 'emplacement', l: 'Emplacement (local)' },
+    { k: 'coefficient', l: 'Coefficient', t: 'num' }, { k: 'classement', l: 'EIP / AIP', t: 'select', opts: CLASSEMENTS }, { k: 'commentaire', l: 'Commentaire', t: 'textarea' }];
+  const edit = b => {
+    const isNew = !b; b = b || {};
+    const m = UI.modal({ title: isNew ? 'Nouvelle balise' : 'Balise · ' + b.nom, body: UI.form(F, b),
+      buttons: [...(isNew ? [] : [{ label: 'Supprimer', cls: 'danger', onClick: async () => { if (!await UI.confirm('Supprimer cette balise ?', { ok: 'Supprimer', danger: true })) return false; await api.remove('balises', b.id); App.render(); } }]),
+        '|', { label: 'Annuler' }, { label: 'Enregistrer', cls: 'pri', onClick: async mm => {
+          const val = UI.read(mm.body, F); if (!val.nom) { UI.toast('Nom obligatoire.', 'bad'); return false; }
+          await api.save('balises', Object.assign(isNew ? {} : { id: b.id }, val, { installation_id: inst.id })); UI.toast('Balise enregistrée.', 'ok'); App.render();
+        } }] });
+    UI.bind(m.body);
+  };
+  $$('tr.click', pane).forEach(tr => tr.onclick = () => edit(L[+tr.dataset.i]));
+  $('#b-new', pane).onclick = () => edit(null);
+  $('#b-xl', pane).onclick = () => api.writeExcel(`Balises_${inst.nom}.xlsx`, [{ name: 'Balises', cols: [20, 16, 14, 20, 12, 10, 30],
+    rows: [['Balise', 'Type', 'N° série', 'Emplacement', 'Coefficient', 'EIP/AIP', 'Commentaire'], ...L.map(b => [b.nom, b.type, b.numero, b.emplacement, Calc.num(b.coefficient), b.classement, b.commentaire])] }]);
+}
+
+/* ---------- Plans ---------- */
+async function plansPane(pane, inst) {
+  if (!inst.rep_plans) { pane.innerHTML = `<div class="empty">Aucun répertoire de plans défini. Renseigne-le dans l'onglet « Général ».</div>`; return; }
+  pane.innerHTML = `<div class="muted">Lecture de ${esc(inst.rep_plans)}…</div>`;
+  const files = await api.listFiles(inst.rep_plans);
+  if (files === null) { pane.innerHTML = `<ul class="alerts"><li class="bad">Répertoire inaccessible : ${esc(inst.rep_plans)} (réseau indisponible ?)</li></ul>`; return; }
+  const ok = ['pdf', 'png', 'jpg', 'jpeg', 'gif', 'bmp', 'svg', 'webp'];
+  pane.innerHTML = `<div class="bar"><span class="muted">${files.length} fichier(s) dans ${esc(inst.rep_plans)}</span><span class="sp"></span><button class="btn" id="b-open">Ouvrir le dossier</button></div>
+    <div class="tiles">${files.map((f, i) => `<button class="tile" style="--tc:var(--c2);min-height:96px" data-i="${i}"><div><div class="ic" style="font-size:26px">${f.ext === 'pdf' ? '📄' : ok.includes(f.ext) ? '🖼️' : '📎'}</div><div class="tt" style="font-size:15px;word-break:break-all">${esc(f.name)}</div></div></button>`).join('') || '<div class="empty">Dossier vide.</div>'}</div>`;
+  $('#b-open', pane).onclick = () => api.openPath(inst.rep_plans);
+  $$('.tile', pane).forEach(t => t.onclick = () => {
+    const f = files[+t.dataset.i];
+    if (!ok.includes(f.ext)) return api.openPath(f.path);
+    const url = 'app://plan/?p=' + encodeURIComponent(f.path);
+    const m = UI.modal({ title: f.name, wide: true, body: f.ext === 'pdf' ? `<iframe src="${url}" style="width:100%;height:72vh;border:0"></iframe>` : `<img src="${url}" style="max-width:100%;display:block;margin:auto">`,
+      buttons: [{ label: 'Ouvrir avec Windows', onClick: () => { api.openPath(f.path); return false; } }, '|', { label: 'Fermer', cls: 'pri' }] });
+    m.el.querySelector('.modal').style.height = 'calc(100vh - 40px)';
+  });
+}

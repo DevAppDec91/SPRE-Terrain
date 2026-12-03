@@ -1,0 +1,79 @@
+{
+  "name": "spre-terrain",
+  "productName": "SPRE Terrain",
+  "version": "1.0.2",
+  "description": "Application tablette SPRE : suivi émissaires, requalification barboteurs, zonage, stratégie de mesure, outils radioprotection",
+  "main": "src/main/main.js",
+  "author": {
+    "name": "decmike91",
+    "url": "https://github.com/decmike91"
+  },
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/test_logic.js",
+    "build:win": "electron-builder --win dir --x64 --publish never",
+    "prepare-embeds": "node tools/prepare_embeds.js"
+  },
+  "dependencies": {
+    "sql.js": "^1.13.0",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "electron": "45.6.0",
+    "electron-builder": "^26.0.12",
+    "playwright-core": "^1.65.2"
+  },
+  "build": {
+    "appId": "fr.spre.terrain",
+    "productName": "SPRE Terrain",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "!node_modules/sql.js/dist/**",
+      "node_modules/sql.js/dist/sql-wasm.js",
+      "node_modules/sql.js/dist/sql-wasm.wasm",
+      "!node_modules/xlsx/dist/**",
+      "node_modules/xlsx/dist/cpexcel.js",
+      "!node_modules/xlsx/xlsx.mjs",
+      "!node_modules/xlsx/*.png",
+      "!node_modules/xlsx/*.md",
+      "!node_modules/xlsx/types/**",
+      "!node_modules/xlsx/bin/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": true
+    },
+    "executableName": "SPRE_Terrain",
+    "copyright": "© 2026 decmike91",
+    "electronLanguages": [
+      "fr",
+      "en-US"
+    ],
+    "compression": "maximum",
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/decmike91/suivi-tache.git",
+    "directory": "spre-terrain"
+  }
+}

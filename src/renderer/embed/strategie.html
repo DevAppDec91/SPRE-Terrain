@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stratégie de mesure</title>
+<style>
+:root{
+  --font:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --bg:#f6f6f7;--card:#fff;--ink:#16171b;--muted:#6b6e76;--line:#e7e7ea;--field:#fafafb;
+  --accent:#c8102e;--accent-ink:#a00d25;--accent-soft:#fdf0f2;
+  --ok:#17804a;--ok-soft:#e7f5ed;--warn:#995c00;--warn-soft:#fdf4e3;--bad:#c8102e;--bad-soft:#fdf0f2;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#111114;--card:#1a1a1e;--ink:#ececef;--muted:#9c9ea6;--line:#2c2c33;--field:#141417;
+  --accent:#ff4d61;--accent-ink:#ff6b7c;--accent-soft:#3a181d;
+  --ok:#4fd08b;--ok-soft:#15301f;--warn:#f0b454;--warn-soft:#352a14;--bad:#ff4d61;--bad-soft:#3a181d;}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--font);-webkit-font-smoothing:antialiased}
+.sm-wrap{max-width:1200px;margin:0 auto;padding:24px 16px 40px}
+.app-head{display:flex;align-items:center;gap:16px;margin-bottom:4px}
+.app-head img{height:44px;width:auto;max-width:120px;object-fit:contain;display:none}
+.app-head h1{margin:0;font-size:24px;font-weight:700;letter-spacing:-.02em}
+.app-head h1::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--accent);margin-right:10px;vertical-align:middle;position:relative;top:-2px}
+.sub{color:var(--muted);margin:0 0 20px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:20px;flex-wrap:wrap}
+.tabs button{border:0;background:none;padding:10px 16px;font:inherit;font-weight:500;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button:hover{color:var(--ink)}
+.tabs button.on{color:var(--accent);border-bottom-color:var(--accent);font-weight:600}
+.panel{display:none}.panel.on{display:block}
+.grid{display:grid;grid-template-columns:350px 1fr;gap:20px;align-items:start}
+@media (max-width:880px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:20px}
+.card h2{font-size:11.5px;margin:0 0 14px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);font-weight:600}
+.mode-h{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.field.show-sel{grid-template-columns:auto 250px;justify-content:start;gap:12px;margin:-4px 0 14px}
+.mode-h h2{font-size:17px;text-transform:none;letter-spacing:-.01em;color:var(--ink);margin:0;font-weight:700}
+.mode-h h2::before{content:"";display:inline-block;width:4px;height:18px;background:var(--accent);border-radius:2px;margin-right:10px;vertical-align:-3px}
+.pill{font-size:12px;color:var(--accent-ink);background:var(--accent-soft);border-radius:999px;padding:3px 10px;font-weight:600;font-variant-numeric:tabular-nums}
+.field{display:grid;grid-template-columns:1fr 130px 44px;gap:8px;align-items:center;margin-bottom:9px}
+.field .u{color:var(--muted);font-size:12px}
+.field.wide{grid-template-columns:1fr 180px}
+input,select{font:inherit;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:8px;padding:6px 9px;width:100%;min-width:0}
+input:focus,select:focus{outline:3px solid var(--accent-soft);border-color:var(--accent)}
+.kv{display:grid;grid-template-columns:1fr auto;gap:6px 12px;font-size:13px}
+.kv span:nth-child(odd){color:var(--muted)}
+.kv span:nth-child(even){text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+table{border-collapse:collapse;width:100%}
+.res th,.res td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.res th{font-size:12px;color:var(--muted);font-weight:600}
+.res td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.res td.u{color:var(--muted);font-size:12px;white-space:nowrap}
+.res tr.sec td{padding-top:14px;font-weight:600;color:var(--accent-ink);border-bottom:1px solid var(--accent)}
+.res tr.main td{font-weight:600}
+.scroll{overflow-x:auto}
+.badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600}
+.b-ok{background:var(--ok-soft);color:var(--ok)}.b-bad{background:var(--bad-soft);color:var(--bad)}.b-warn{background:var(--warn-soft);color:var(--warn)}
+.alerts{margin:0 0 16px;padding:0;list-style:none}
+.alerts li{padding:9px 12px;border-radius:10px;margin-bottom:8px;font-size:13px;border-left:3px solid currentColor}
+.alerts .bad{background:var(--bad-soft);color:var(--bad)}.alerts .warn{background:var(--warn-soft);color:var(--warn)}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
+@media (max-width:620px){.tiles{grid-template-columns:1fr}}
+.tile{border:1px solid var(--line);border-radius:12px;padding:14px 16px;position:relative;overflow:hidden}
+.tile::before{content:"";position:absolute;left:0;top:0;right:0;height:3px;background:var(--muted)}
+.tile.ok::before{background:var(--ok)}.tile.bad::before{background:var(--bad)}
+.tile h3{margin:0 0 8px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.tile .lbl{font-size:12px;color:var(--muted)}
+.tile .big{font-size:24px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin:2px 0}
+.tile .big .lbl{font-size:13px;font-weight:500;letter-spacing:0}
+.tile ul{margin:8px 0 0;padding-left:16px;font-size:12.5px;color:var(--ink)}
+.tile li{margin-bottom:2px}
+.tile .verdict{margin-top:10px}
+.tile .hyp,.nd-tile .hyp{margin:-4px 0 8px;font-size:12px;font-style:italic;color:var(--muted)}
+.res td.hyp{font-style:italic;color:var(--muted);font-size:12px;border-bottom:0;padding-top:2px}
+.btn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:7px 14px;font:inherit;font-weight:500;cursor:pointer}
+.btn:hover{border-color:var(--muted)}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.pri:hover{background:var(--accent-ink)}
+.btn.sm{padding:3px 10px;font-size:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ed th,.ed td{border:1px solid var(--line);padding:3px;font-size:12px}
+.ed th{background:var(--accent-soft);color:var(--accent-ink);position:sticky;top:0;font-weight:600}
+.ed td input{border:0;padding:3px 4px;border-radius:0;background:transparent;text-align:right}
+.ed td.name input{text-align:left;font-weight:600}
+.ed td.zero input{background:var(--warn-soft)}
+.note{font-size:12px;color:var(--muted)}
+.check{display:flex;gap:6px;align-items:center;font-size:13px;margin:10px 0 8px}
+.check input{width:auto;accent-color:var(--accent)}
+textarea{font:inherit;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:8px;padding:6px 9px;width:100%;resize:vertical}
+.restore{margin-top:8px}
+.logo-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+#o-logo-thumb{height:28px;max-width:90px;object-fit:contain;display:none;background:#fff;border-radius:4px;padding:2px}
+
+/* ---- Méthode : texte lisible ---- */
+.meth .card{max-width:860px;padding:28px 32px}
+.meth{font-size:15.5px;line-height:1.7}
+.meth h3{font-size:17px;font-weight:700;letter-spacing:-.01em;margin:28px 0 8px}
+.meth h3:first-child{margin-top:0}
+.meth p,.meth li{color:var(--ink)}
+.meth .f{font-family:var(--font);font-size:16.5px;font-weight:500;letter-spacing:.01em;background:var(--field);border:1px solid var(--line);border-left:3px solid var(--accent);padding:12px 16px;border-radius:8px;margin:10px 0;overflow-x:auto;font-variant-numeric:tabular-nums}
+.meth .f var,.meth p var{font-style:italic;font-family:var(--font)}
+.meth sub{font-size:.72em}
+
+/* ============ NOTE DE CALCUL (impression) ============ */
+#note{display:none}
+@page{size:A4;margin:20mm 18mm 22mm 18mm;
+  @bottom-left{content:"Stratégie de mesure · note de calcul";font:7.5pt "Inter",system-ui,sans-serif;color:#8a8d95}
+  @bottom-right{content:"Page " counter(page) " / " counter(pages);font:7.5pt "Inter",system-ui,sans-serif;color:#8a8d95}}
+@media print{
+  html,body{background:#fff!important}
+  .sm-wrap{display:none!important}
+  #note{display:block}
+}
+.nd{--nd-ink:#16171b;--nd-mut:#6b6e76;--nd-line:#e5e5e8;--nd-acc:#c8102e;--nd-acc-soft:#fdf0f2;--nd-ok:#17804a;--nd-bad:#c8102e;--nd-warn:#995c00;
+  color:var(--nd-ink);background:#fff;font:9pt/1.5 var(--font);
+  -webkit-print-color-adjust:exact;print-color-adjust:exact}
+.nd-head{display:flex;align-items:center;gap:14px;padding-bottom:12px;border-bottom:2px solid var(--nd-acc)}
+.nd-logo{height:15mm;width:auto;max-width:40mm;object-fit:contain}
+.nd-sep{width:1px;align-self:stretch;background:var(--nd-line)}
+.nd-title{flex:1}
+.nd-kicker{font-size:7.5pt;letter-spacing:.14em;text-transform:uppercase;color:var(--nd-acc);font-weight:700}
+.nd-title h1{font-size:16pt;font-weight:700;margin:2px 0 0;letter-spacing:-.02em}
+.nd-title p{margin:1px 0 0;color:var(--nd-mut);font-size:8.5pt}
+.nd-meta{display:grid;grid-template-columns:repeat(2,1fr);margin:10px 0 2px;border:1px solid var(--nd-line);border-radius:8px}
+.nd-meta div{padding:7px 12px;border-right:1px solid var(--nd-line)}
+.nd-meta div:last-child{border-right:0}
+.nd-meta span{display:block;font-size:7pt;letter-spacing:.08em;text-transform:uppercase;color:var(--nd-mut)}
+.nd-meta b{font-weight:600}
+.nd-comment{margin:8px 0 0;padding:8px 12px;background:#f7f7f8;border-radius:8px;font-size:8.5pt;white-space:pre-wrap}
+.nd h2{display:flex;align-items:baseline;gap:8px;font-size:10.5pt;font-weight:700;margin:13px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--nd-line);break-after:avoid}
+.nd h2 i{font-style:normal;color:var(--nd-acc);font-variant-numeric:tabular-nums}
+.nd h2 small{font-weight:500;color:var(--nd-mut);font-size:8.5pt}
+.nd h2.nd-newpage{break-before:page;margin-top:0}
+.nd-cols{display:grid;grid-template-columns:1fr 1fr;gap:0 24px}
+.nd-kv{display:grid;grid-template-columns:1fr auto;border-bottom:1px solid var(--nd-line);padding:2px 0}
+.nd-kv span{color:var(--nd-mut)}
+.nd-kv b{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+.nd-tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;break-inside:avoid}
+.nd-tile{border:1px solid var(--nd-line);border-radius:8px;padding:8px 12px;border-top:3px solid var(--nd-mut)}
+.nd-tile.ok{border-top-color:var(--nd-ok)}.nd-tile.bad{border-top-color:var(--nd-bad)}
+.nd-tile h3{margin:0 0 6px;font-size:7.5pt;letter-spacing:.08em;text-transform:uppercase;color:var(--nd-mut);font-weight:600}
+.nd-tile .big{font-size:14pt;font-weight:700;font-variant-numeric:tabular-nums}
+.nd-tile .lbl{font-size:7.5pt;color:var(--nd-mut);font-weight:400}
+.nd-tile .hyp{font-size:6.8pt;margin:-3px 0 5px;color:var(--nd-mut)}
+.nd td.hyp{font-style:italic;color:var(--nd-mut);font-size:7.5pt;border-bottom:0}
+.nd-tile .verdict{margin-top:6px;font-weight:700;display:flex;gap:14px}
+.nd-tile .v-ok{color:var(--nd-ok)}.nd-tile .v-bad{color:var(--nd-bad)}
+
+.nd-tile ul{margin:4px 0 0;padding-left:14px;font-size:8pt;color:var(--nd-ink)}
+.nd-alerts{margin:8px 0 0;padding:0;list-style:none;font-size:8.5pt}
+.nd-alerts li{padding:4px 0 4px 10px;border-left:3px solid var(--nd-warn);margin-bottom:4px}
+.nd-alerts li.bad{border-left-color:var(--nd-bad)}
+.nd table{width:100%;border-collapse:collapse;font-size:8.5pt;break-inside:auto}
+.nd tr{break-inside:avoid}
+.nd th{font-size:7.5pt;letter-spacing:.02em;color:var(--nd-mut);font-weight:600;text-align:right;padding:4px 6px;border-bottom:1px solid var(--nd-ink)}
+.nd th:first-child{text-align:left}
+.nd td{padding:3px 6px;border-bottom:1px solid var(--nd-line)}
+.nd td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.nd td.u{color:var(--nd-mut);font-size:7.5pt;white-space:nowrap}
+.nd tr.sec td{padding-top:9px;border-bottom:0;font-weight:700;color:var(--nd-acc);font-size:8.5pt}
+.nd tr.main td{font-weight:600}
+.nd td.note{color:var(--nd-mut);font-size:7.5pt}
+.nd .badge{padding:0;border-radius:0;background:none!important;font-size:8.5pt}
+.nd .b-ok{color:var(--nd-ok)}.nd .b-bad{color:var(--nd-bad)}
+.nd .b-ok::before,.nd .b-bad::before{content:"● "}
+.nd-sign{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:22px;break-inside:avoid}
+.nd-sign div{border-top:1px solid var(--nd-ink);padding-top:4px;font-size:8pt;color:var(--nd-mut);height:20mm}
+</style>
+</head>
+<body>
+<div class="sm-wrap" id="strategie-mesure">
+  <div class="app-head"><img id="app-logo" alt=""><h1>Stratégie de mesure</h1></div>
+  <p class="sub">Performances d'un appareil de radioprotection pour le contrôle de la propreté radiologique (activité surfacique) · NF ISO 11929 / NF ISO 7503</p>
+
+  <div class="tabs noprint">
+    <button class="on" data-tab="calc">Calcul</button>
+    <button data-tab="data">Données appareils</button>
+    <button data-tab="meth">Méthode</button>
+  </div>
+
+  <!-- ============ CALCUL ============ -->
+  <section class="panel on" id="p-calc">
+    <div class="grid">
+      <div>
+        <div class="card">
+          <h2>Appareil et radionucléide</h2>
+          <div class="field wide"><label for="i-app">Appareil</label><select id="i-app"></select></div>
+          <div class="field wide"><label for="i-rn">Radionucléide de référence</label><select id="i-rn"></select></div>
+        </div>
+        <div class="card">
+          <h2>Mesure</h2>
+          <div class="field"><label for="i-mb">Mesure brute</label><input id="i-mb" type="number" step="any" min="0"><span class="u">c/s</span></div>
+          <div class="field"><label for="i-tm">Temps de comptage</label><input id="i-tm" type="number" step="any" min="0"><span class="u">s</span></div>
+          <div class="field"><label for="i-bdf">Bruit de fond</label><input id="i-bdf" type="number" step="any" min="0"><span class="u">c/s</span></div>
+          <div class="field"><label for="i-tbdf">Temps de BDF</label><input id="i-tbdf" type="number" step="any" min="0"><span class="u">s</span></div>
+          <div class="field"><label for="i-crit">Critère à atteindre</label><input id="i-crit" type="number" step="any" min="0" list="l-crit"><span class="u">Bq/cm²</span></div>
+          <datalist id="l-crit"></datalist>
+          <div class="field" id="w-sf"><label for="i-sf">Surface frottée</label><input id="i-sf" type="number" step="any" min="0"><span class="u">cm²</span></div>
+          <div class="field wide" id="w-es"><label for="i-es">Type de surface (facteur Es, alpha en mesure directe)</label><select id="i-es"></select></div>
+          <div class="field" id="w-rf"><label for="i-rf">Rendement de frottis</label><input id="i-rf" type="number" step="any" min="0" max="1"><span class="u">–</span></div>
+        </div>
+        <div class="card">
+          <h2>Paramètres déduits</h2>
+          <div class="kv" id="o-params"></div>
+          <label class="check noprint"><input type="checkbox" id="i-cst-force"> Forcer la constante de temps</label>
+          <div class="field noprint" id="w-cst" style="display:none"><label for="i-cst">Constante de temps</label><input id="i-cst" type="number" step="any" min="0"><span class="u">s</span></div>
+        </div>
+      </div>
+
+      <div>
+        <ul class="alerts" id="o-alerts"></ul>
+        <div class="card" id="c-int">
+          <div class="mode-h"><h2>Résultats</h2><span class="pill" id="o-tm-c"></span></div>
+          <div class="field show-sel"><label for="i-show">Résultats affichés</label><select id="i-show"><option value="both">Mesure directe et frottis</option><option value="se">Mesure directe</option><option value="f">Mesure sur frottis</option></select></div>
+          <div class="tiles" id="o-tiles-c"></div>
+          <div class="scroll"><table class="res" id="o-res-c"></table></div>
+          <p class="note">t<sub>m</sub> = temps de comptage saisi. Si la mesure nette est inférieure au seuil de décision, le résultat s'écrit « &lt; SD ».</p>
+        </div>
+        <div class="card">
+          <h2>Optimisation de la stratégie</h2>
+          <div class="scroll"><table class="res" id="o-opt"></table></div>
+        </div>
+        <div class="card noprint">
+          <h2>Note de calcul (PDF)</h2>
+          <div class="field wide"><label for="n-date">Date</label><input id="n-date" type="date"></div>
+          <div class="field wide"><label for="n-redac">Rédacteur</label><input id="n-redac"></div>
+          <div style="margin:4px 0 12px"><label for="n-com" class="note">Commentaire</label><textarea id="n-com" rows="2"></textarea></div>
+          <div class="row"><button class="btn pri" id="b-print">Imprimer / enregistrer en PDF</button>
+          <span class="note">Dans la fenêtre d'impression, choisis « Enregistrer au format PDF ».</span></div>
+          <div class="logo-row">
+            <span class="note">Logo :</span><img id="o-logo-thumb" alt="">
+            <label class="btn sm">Choisir le logo…<input type="file" id="i-logo" accept="image/*" hidden></label>
+            <button class="btn sm" id="b-logo-del" style="display:none">Retirer</button>
+            <span class="note" id="o-logo"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ DONNÉES ============ -->
+  <section class="panel" id="p-data">
+    <div class="card">
+      <h2>Gestion des données</h2>
+      <div class="row">
+        <button class="btn" id="b-export">Exporter (JSON)</button>
+        <label class="btn">Importer (JSON)<input type="file" id="b-import" accept=".json,application/json" hidden></label>
+        <button class="btn" id="b-reset">Rétablir les données de référence</button>
+      </div>
+      <p class="note">Les modifications sont prises en compte immédiatement dans le calcul. Elles sont enregistrées automatiquement dans ce navigateur et retrouvées à la prochaine ouverture de la page. L'export JSON sert de sauvegarde ou à transmettre les données à un collègue.</p>
+      <p class="note"><b>SPRE Terrain :</b> les données de référence sont celles de la base de l'application (partagée entre tablettes via la base réseau). Pour publier tes modifications à tous les utilisateurs, utilise le bouton « Enregistrer dans la base » de la barre au-dessus ; pour charger un fichier JSON, « Importer un JSON dans la base ».</p>
+      <p class="note" style="display:none"><b>Données partagées par tous les utilisateurs :</b> exporte le JSON puis dépose-le, sous le nom <code>strategie_mesure_donnees.json</code>, dans le même répertoire que la page. Il est chargé automatiquement à l'ouverture et devient la référence. S'il est absent, ce sont les données intégrées à l'application qui sont utilisées.</p>
+      <p class="note" id="o-src"></p>
+      <p class="note" id="o-store"></p>
+      <div id="o-restore"></div>
+    </div>
+    <div class="card">
+      <h2>Appareils</h2>
+      <div class="scroll"><table class="ed" id="t-dev"></table></div>
+      <div class="row" style="margin-top:8px"><button class="btn sm" id="b-add-dev">+ Appareil</button></div>
+      <p class="note">« Cste auto » : la constante de temps dépend du taux de comptage (≤ 10 c/s → 5 s ; ≤ 100 → 2 s ; ≤ 1000 → 0,9 s ; au-delà → 0,5 s), comme pour les sondes sur MIP.</p>
+    </div>
+    <div class="card">
+      <h2>Rendements I(A) sous 4π (c·s⁻¹/Bq) · source MIARO</h2>
+      <div class="scroll" style="max-height:520px"><table class="ed" id="t-yld"></table></div>
+      <p class="note">Case vide = aucune donnée. Les cases à 0 sont surlignées : aucune mesure n'est possible avec ce couple.</p>
+    </div>
+    <div class="grid" style="grid-template-columns:1fr 1fr">
+      <div class="card">
+        <h2>Radionucléides</h2>
+        <table class="ed" id="t-rn"></table>
+        <div class="row" style="margin-top:8px"><button class="btn sm" id="b-add-rn">+ Radionucléide</button></div>
+      </div>
+      <div class="card">
+        <h2>Types de surface · facteur Es (alpha)</h2>
+        <table class="ed" id="t-surf"></table>
+        <div class="row" style="margin-top:8px"><button class="btn sm" id="b-add-surf">+ Type de surface</button></div>
+        <p class="note">Les rendements MIARO correspondent à Es = 0,25. Pour l'alpha en mesure directe, K<sub>sp</sub> = I × Es / 0,25, avec Es donné par le type de surface choisi dans le bloc « Mesure » (« Surfaces lisses et propres » à l'ouverture). Le frottis n'est pas concerné : K<sub>f</sub> = I.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ MÉTHODE ============ -->
+  <section class="panel meth" id="p-meth">
+    <div class="card">
+      <h3>1. Seuil de décision et limite de détection (NF ISO 11929)</h3>
+      <p>Dans ce paragraphe, le SD et la LD sont exprimés en comptage net, en <b>c/s</b>.</p>
+      <div class="f">SD = 1,96 · √( BDF · (1/t<sub>m</sub> + 1/t<sub>bdf</sub>) + 1/(t<sub>m</sub> · t<sub>bdf</sub>) ) &nbsp;[c/s]</div>
+      <div class="f">LD = 2 · SD + 1,96² / t<sub>m</sub> &nbsp;[c/s]</div>
+      <p>BDF : bruit de fond [c/s] ; t<sub>m</sub> : temps de comptage [s] ; t<sub>bdf</sub> : temps de mesure du bruit de fond [s].</p>
+      <h3>2. Activité (NF ISO 7503)</h3>
+      <div class="f">Source ponctuelle : A = (M<sub>b</sub> − BDF) / K<sub>sp</sub> &nbsp;[Bq]</div>
+      <div class="f">Source étalée : A<sub>s</sub> = (M<sub>b</sub> − BDF) / (K<sub>sp</sub> · S<sub>d</sub>) &nbsp;[Bq/cm²]</div>
+      <div class="f">Frottis : A<sub>s</sub> = (M<sub>b</sub> − BDF) / (K<sub>f</sub> · R<sub>f</sub> · S) &nbsp;[Bq/cm²]</div>
+      <p>M<sub>b</sub> : mesure brute [c/s] ; K<sub>sp</sub> : rendement 4π (MIARO) [c·s⁻¹/Bq], corrigé pour l'alpha en mesure directe par Es/0,25, Es dépendant du type de surface ; K<sub>f</sub> : rendement pour le frottis (Es = 0,25) [c·s⁻¹/Bq] ; S<sub>d</sub> : surface de la sonde [cm²] ; R<sub>f</sub> : rendement de prélèvement [sans unité] ; S : surface frottée [cm²].</p>
+      <p>Les SD et LD en activité s'obtiennent en divisant les valeurs en c/s par K<sub>sp</sub> [Bq], K<sub>sp</sub>·S<sub>d</sub> ou K<sub>f</sub>·R<sub>f</sub>·S [Bq/cm²].</p>
+      <p>Hypothèses de validité : en mesure directe, la surface contrôlée est supérieure à la surface du détecteur S<sub>d</sub> ; en frottis, la surface du frottis est inférieure à la surface du détecteur S<sub>d</sub>.</p>
+      <h3>3. Temps de comptage nécessaire</h3>
+      <p>On cherche le temps t<sub>m</sub> pour lequel la LD (paragraphe 1) est égale au critère, exprimé en comptage net :</p>
+      <div class="f">C = R<sub>d</sub> · critère &nbsp;[c/s]</div>
+      <p>R<sub>d</sub> = K<sub>sp</sub>·S<sub>d</sub> (mesure directe) ou K<sub>f</sub>·R<sub>f</sub>·S (frottis) [c·s⁻¹ par Bq/cm²] ; critère [Bq/cm²].</p>
+      <p>En posant x = 1/t<sub>m</sub> [s⁻¹], a = BDF + 1/t<sub>bdf</sub> [s⁻¹] et b = BDF/t<sub>bdf</sub> [s⁻²], l'égalité LD = C donne une équation du second degré en x, dont la solution est :</p>
+      <div class="f">x = ( 2·C + 4·a − 4 · √( a·C + a² + 1,96²·b ) ) / ( 2 · 1,96² ) &nbsp;[s⁻¹] &nbsp;→&nbsp; t<sub>m</sub> = 1/x &nbsp;[s] , avec t<sub>m</sub> ≥ 2 × constante de temps</div>
+      <p>Condition de validité : C doit être supérieur à la LD plancher, atteinte quand t<sub>m</sub> tend vers l'infini :</p>
+      <div class="f">LD<sub>plancher</sub> = 2 · 1,96 · √( BDF / t<sub>bdf</sub> ) &nbsp;[c/s]</div>
+      <p>Si C est inférieur à la LD plancher, aucun temps de mesure ne permet d'atteindre le critère : l'appareil est inadapté. Au-delà de 180 s, l'appareil est également jugé inadapté.</p>
+      <h3>4. Bruit de fond limite</h3>
+      <p>Bruit de fond maximal pour que LD = C avec le temps de comptage saisi t<sub>m</sub> :</p>
+      <div class="f">BDF<sub>lim</sub> = ( (C − 1,96²/t<sub>m</sub>)² / (4 · 1,96²) − 1/(t<sub>m</sub> · t<sub>bdf</sub>) ) / ( 1/t<sub>m</sub> + 1/t<sub>bdf</sub> ) &nbsp;[c/s]</div>
+      <p>Si C ≤ 1,96²/t<sub>m</sub>, aucun bruit de fond ne permet d'atteindre le critère avec ce temps de comptage.</p>
+      <h3>5. Expression du résultat</h3>
+      <p>Deux verdicts sont donnés pour la mesure directe et pour le frottis : <b>appareil adapté</b> si LD ≤ critère (performance de l'appareil dans ces conditions) ; <b>mesure conforme</b> si l'activité surfacique mesurée est ≤ critère (si le résultat est « &lt; SD », on compare le SD au critère). Le bandeau de couleur de l'encart est vert seulement si les deux sont satisfaits. Si l'appareil est inadapté (LD &gt; critère), la mesure ne peut pas être déclarée conforme : le résultat n'est pas affiché (« non exploitable ») et aucun verdict de mesure n'est donné.</p>
+      <p>Si M &lt; SD, on écrit « &lt; SD », sinon on donne M. La note de calcul doit indiquer le critère de conformité, le SD pour le radionucléide de référence, le temps de comptage et le bruit de fond permettant d'obtenir le SD souhaité.</p>
+      <p>Affichage des nombres : deux chiffres après la virgule ; un nombre entier reste affiché en entier ; une valeur inférieure à 0,1 garde deux chiffres significatifs pour ne pas être arrondie à zéro.</p>
+      <h3>Corrections par rapport à la version Excel v3.3</h3>
+      <ul>
+        <li>Aucun arrondi intermédiaire (le SD était arrondi avant d'être réutilisé).</li>
+        <li>Recherches exactes dans les tables, sans correspondance approchée.</li>
+        <li>Constante de temps automatique : le cas 10 à 11 c/s est maintenant couvert.</li>
+        <li>Recalcul en direct : plus besoin du bouton « Valide ».</li>
+        <li>Le « comptage correspondant au critère » est comparé au SD en valeur nette, et non plus brute.</li>
+        <li>Ajouts : LD selon l'ISO 11929, verdicts « appareil adapté » (LD ≤ critère) et « mesure conforme » (activité surfacique ≤ critère), alerte si le rendement est nul ou absent.</li>
+      </ul>
+    </div>
+  </section>
+</div>
+
+<div id="note" class="nd" aria-hidden="true"></div>
+
+<script>
+(function(){
+"use strict";
+const DEFAULT_DATA = {"devices": [{"name": "SBM_SIBM", "surface": 6, "cste": 5, "autoCste": true, "yields": {"Am241": 0.10241274998202779, "Ba133": 0.10289445444444445, "C14": 0.0475, "Co60": 0.09142569986388889, "Eu152": 0.14566567822222223, "F18": 0.27381388888888886, "I125": 0.04709736666666667, "I131": 0.17263778436666666, "Na24": 0.34171523030000006, "Pu238": 0.06768997432351723, "Pu239": 0.07520068995278056, "Tc99M": 0.03376842177098889, "Cs137/Ba137m": 0.2004711412222222, "Sr90/Y90": 0.500041498714}}, {"name": "COMO_170", "surface": 170, "cste": 1, "autoCste": false, "yields": {"Am241": 0.0997048182325, "Pu238": 0.1000001032485, "Pu239": 0.09250163119125, "Ba133": 0.12130462214285714, "C14": 0.0675, "Co60": 0.13198613663285716, "Eu152": 0.1775083615714286, "F18": 0.31910114285714286, "I125": 0.056470000000000006, "I131": 0.24288725753571427, "Na24": 0.42116874665000004, "Tc99M": 0.02534454909255, "Cs137/Ba137m": 0.28, "Sr90/Y90": 0.63, "Cr51": 0.0020534}}, {"name": "LB124_170", "surface": 170, "cste": 1, "autoCste": false, "yields": {"Am241": 0.0922048182325, "Pu238": 0.0925, "Pu239": 0.09750163119125, "Cs137/Ba137m": 0.345, "Sr90/Y90": 0.67, "Ba133": 0.10390692, "C14": 0.065, "Co60": 0.19044076194749998, "Eu152": 0.191400876, "F18": 0.40752849999999996, "I125": 0.011440259999999999, "I131": 0.30842092429999995, "Na24": 0.4671808070000001, "Tc99M": 0.026926855765599996, "Cr51": 0.0032670999999999998, "Cm244": 0.0925}}, {"name": "RadEye_B20-ER", "surface": 15, "cste": 2, "autoCste": false, "yields": {"Pu239": 0.059965644125413886, "Pu238": 0.08251819650917355, "Am241": 0.10255358052997444, "Cm244": 0.08243791035947223, "Cs137/Ba137m": 0.25, "Sr90/Y90": 0.491, "Ba133": 0.050282724111111114, "C14": 0.045, "Co60": 0.08782007205972223, "Eu152": 0.10463490995555554, "F18": 0.2596867222222222, "I125": 0.005100856666666665, "I131": 0.2200738165366667, "Na24": 0.27228308675, "Tc99M": 0.012218890604832224, "Cr51": 0.00036213666666666663}}, {"name": "SX2_SMIX", "surface": 8, "cste": 5, "autoCste": true, "yields": {"Cs137/Ba137m": 0.1, "Sr90/Y90": 0.439, "Ba133": 0.37560941999999997, "Co60": 0.0451, "Eu152": 0.333, "F18": 0.3, "I125": 0.299, "I131": 0.0756, "Na24": 0.474, "Tc99M": 0.159, "Cr51": 0.00731, "Am241": 0.11234715316178501, "Cm244": 0.00889, "Pu238": 0.0119, "Pu239": 0.00512}}, {"name": "SAB70", "surface": 30, "cste": 5, "autoCste": true, "yields": {"Am241": 0.0859, "Cm244": 0.0853, "Pu238": 0.0854, "Pu239": 0.0951, "Cs137/Ba137m": 0.1, "Sr90/Y90": 0.28, "Ba133": 0.00783, "Co60": 0.0253, "Eu152": 0.0496, "F18": 0.138, "I125": 0, "I131": 0.08, "Na24": 0.197, "Tc99M": 0.00276, "Cr51": 2.39e-05}}, {"name": "SMIA", "surface": 30, "cste": 5, "autoCste": true, "yields": {"Am241": 0.0947, "Cm244": 0.095, "Pu238": 0.095, "Pu239": 0.11}}, {"name": "SAB100", "surface": 100, "cste": 1, "autoCste": false, "yields": {"Am241": 0.105, "Cm244": 0.105, "Pu238": 0.105, "Pu239": 0.105, "Cs137/Ba137m": 0.244, "Sr90/Y90": 0.436, "Ba133": 0.0114, "Co60": 0.037, "Eu152": 0.0722, "F18": 0.0217, "I131": 0.208, "Na24": 0.252, "Tc99M": 0.00552, "Cr51": 3.75e-05}}], "rns": [{"name": "Am241", "type": "alpha"}, {"name": "Ba133", "type": "bgx"}, {"name": "C14", "type": "bgx"}, {"name": "Cm244", "type": "alpha"}, {"name": "Co60", "type": "bgx"}, {"name": "Cr51", "type": "bgx"}, {"name": "Cs137/Ba137m", "type": "bgx"}, {"name": "Eu152", "type": "bgx"}, {"name": "F18", "type": "bgx"}, {"name": "I125", "type": "bgx"}, {"name": "I131", "type": "bgx"}, {"name": "Na24", "type": "bgx"}, {"name": "Pu238", "type": "alpha"}, {"name": "Pu239", "type": "alpha"}, {"name": "Sr90/Y90", "type": "bgx"}, {"name": "Tc99M", "type": "bgx"}], "surfaces": [{"name": "Beton écrouté", "es": 0.05}, {"name": "Bitume", "es": 0.05}, {"name": "Chiffonnette", "es": 0.25}, {"name": "Frottis Nucon", "es": 0.25}, {"name": "Surface empoussiérée", "es": 0.05}, {"name": "Surface humide", "es": 0}, {"name": "Surfaces lisses et propres", "es": 0.25}], "criteres": [4, 1, 0.4, 0.04, 0.02, 0.01], "rdtFrottis": 0.1};
+const K = 1.96;
+/* ---------- enregistrement local (navigateur) ---------- */
+// Fichiers lus dans le répertoire de l'application (modifiables via window.STRATEGIE_MESURE_CONFIG)
+const CONFIG = Object.assign({
+  dataUrl: "strategie_mesure_donnees.json",   // données de référence partagées
+  logoUrl: "logo_cea.png"                      // logo affiché en haut à gauche de la note de calcul
+}, window.STRATEGIE_MESURE_CONFIG || {});
+const APP_VERSION = "2.5";
+const STORE_DATA = "strategieMesure.donnees.v2", STORE_INP = "strategieMesure.saisie.v1";
+function storeGet(k){ try{ const s = localStorage.getItem(k); return s ? JSON.parse(s) : null; } catch(e){ return null; } }
+function storeSet(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); return true; } catch(e){ return false; } }
+function storeDel(k){ try{ localStorage.removeItem(k); } catch(e){} }
+function validData(d){ return d && Array.isArray(d.devices) && Array.isArray(d.rns); }
+function hash(s){ let h = 5381; for (let i=0;i<s.length;i++) h = ((h<<5)+h+s.charCodeAt(i))|0; return (h>>>0).toString(36); }
+function normalize(d){ d.devices.forEach(x=>{ x.yields = x.yields || {}; }); if (!Array.isArray(d.surfaces)) d.surfaces = []; return d; }
+let REF_DATA = DEFAULT_DATA, REF_SRC = "embedded", REF_HASH = hash(JSON.stringify(DEFAULT_DATA));
+let DATA = clone(DEFAULT_DATA), STASH = null;
+function isModified(){ return JSON.stringify(DATA) !== JSON.stringify(REF_DATA); }
+function loadRef(){
+  if (!window.fetch) return Promise.resolve();
+  return Promise.race([
+    fetch(CONFIG.dataUrl, {cache:"no-store"}).then(r=>{ if (!r.ok) throw new Error(r.status); return r.json(); }),
+    new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),4000))
+  ]).then(d=>{
+    if (!validData(d)) throw new Error("structure");
+    REF_DATA = normalize(d); REF_SRC = "server"; REF_HASH = hash(JSON.stringify(REF_DATA));
+  }).catch(()=>{ REF_SRC = "embedded-fallback"; });
+}
+function chooseData(){
+  const s = storeGet(STORE_DATA);
+  if (s && validData(s.data) && s.base === REF_HASH){ DATA = normalize(s.data); return; }
+  DATA = clone(REF_DATA);
+  if (s && validData(s.data) && s.modified) STASH = s.data;   // modifications faites sur d'anciennes données de référence
+}
+function updateStatus(saved){
+  $("o-src").innerHTML = REF_SRC === "server"
+    ? `Données de référence : fichier <code>${esc(CONFIG.dataUrl)}</code> chargé depuis le répertoire de l'application.`
+    : `Données de référence : données intégrées à l'application (fichier <code>${esc(CONFIG.dataUrl)}</code> non trouvé).`;
+  $("o-store").textContent = saved === false
+    ? "⚠ Ce navigateur bloque l'enregistrement local : pense à exporter le JSON pour conserver tes modifications."
+    : isModified() ? "✓ Modifications locales enregistrées dans ce navigateur." : "Aucune modification locale.";
+  $("o-restore").innerHTML = STASH
+    ? `<p class="note" style="color:var(--warn)">Les données de référence ont changé depuis tes dernières modifications locales : celles-ci ont été mises de côté.</p><button class="btn sm restore" id="b-restore">Restaurer mes modifications locales</button>`
+    : "";
+  const b = $("b-restore");
+  if (b) b.onclick = ()=>{ DATA = normalize(STASH); STASH = null; renderEditors(); onDataChange(); };
+}
+const $ = id => document.getElementById(id);
+function clone(o){return JSON.parse(JSON.stringify(o));}
+
+/* ---------- format : 2 chiffres après la virgule, entiers laissés entiers ---------- */
+const F_INT = new Intl.NumberFormat("fr-FR",{maximumFractionDigits:0});
+const F_2D  = new Intl.NumberFormat("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2});
+const F_2S  = new Intl.NumberFormat("fr-FR",{maximumSignificantDigits:2});
+function fmt(x){
+  if (x === null || x === undefined || !isFinite(x)) return "—";
+  if (Number.isInteger(x)) return F_INT.format(x);
+  const r = Math.round(x*1e9)/1e9;               // élimine le bruit flottant (0,1 × 3 …)
+  if (Number.isInteger(r)) return F_INT.format(r);
+  if (Math.abs(x) < 0.1) return F_2S.format(x);  // petites valeurs : 2 chiffres significatifs
+  return F_2D.format(x);
+}
+function num(id){const v = parseFloat(String($(id).value).replace(",",".")); return isFinite(v) ? v : NaN;}
+
+/* ---------- calcul ---------- */
+function autoCste(mb){ return mb <= 10 ? 5 : mb <= 100 ? 2 : mb <= 1000 ? 0.9 : 0.5; }
+function SD(bdf,tm,tb){ return K*Math.sqrt(bdf*(1/tm+1/tb) + 1/(tm*tb)); }
+function LD(sd,tm){ return 2*sd + K*K/tm; }
+// Temps de comptage t_m (s) tel que LD(t_m) = C (c/s), avec les formules SD et LD ci-dessus.
+// En posant x = 1/t_m : 2k·√(a·x + b) = C − k²·x, avec a = B + 1/t0 et b = B/t0 → équation du 2nd degré en x.
+// Renvoie null si C ≤ LD plancher (aucun t_m ne convient).
+function tempsPourLD(C, k, B, t0){
+  const a = B + 1/t0, b = B/t0;
+  if (!(C > ldPlancher(k,B,t0))) return null;
+  const x = ((2*C + 4*a) - Math.sqrt(16*a*C + 16*a*a + 16*k*k*b)) / (2*k*k);
+  return x > 0 ? 1/x : null;
+}
+// LD plancher (t_m → ∞)
+function ldPlancher(k, B, t0){ return 2*k*Math.sqrt(B/t0); }
+// Bruit de fond maximal (c/s) donnant LD(t_m) = C ; null si aucun bruit de fond ne convient
+function bdfPourLD(C, k, tm, t0){
+  const y = C - k*k/tm; if (!(y > 0)) return null;
+  const v = (y*y/(4*k*k) - 1/(tm*t0)) / (1/tm + 1/t0);
+  return v >= 0 ? v : null;
+}
+
+function compute(inp){
+  const alerts = [];
+  const dev = DATA.devices.find(d=>d.name===inp.app);
+  const rn  = DATA.rns.find(r=>r.name===inp.rn);
+  const r = {alerts, ok:false};
+  if (!dev || !rn){ alerts.push(["bad","Sélectionne un appareil et un radionucléide."]); return r; }
+  const I = dev.yields[rn.name];
+  if (I === undefined || I === null || I === ""){ alerts.push(["bad",`Aucune donnée de rendement pour ${dev.name} et ${rn.name}.`]); return r; }
+  if (!(I > 0)){ alerts.push(["bad",`Rendement nul pour ${dev.name} / ${rn.name} : ce radionucléide n'est pas mesurable avec cet appareil.`]); return r; }
+  const alpha = rn.type === "alpha";
+  const surf = (DATA.surfaces||[]).find(x=>x.name===inp.surf);
+  const es = alpha ? (surf ? surf.es : NaN) : null;
+  if (alpha && !isFinite(es)){ alerts.push(["bad","Choisis un type de surface (facteur Es)."]); return r; }
+  for (const [k,lbl] of [["mb","Mesure brute"],["tm","Temps de comptage"],["bdf","Bruit de fond"],["tbdf","Temps de BDF"],["crit","Critère"],["sf","Surface frottée"],["rf","Rendement de frottis"]]){
+    if (!isFinite(inp[k]) || inp[k] < 0){ alerts.push(["bad",`Valeur invalide : ${lbl}.`]); return r; }
+  }
+  if (inp.tm <= 0 || inp.tbdf <= 0){ alerts.push(["bad","Les temps de comptage doivent être strictement positifs."]); return r; }
+
+  const Ksp = alpha ? I*es/0.25 : I;
+  if (!(Ksp > 0)) alerts.push(["warn",`Facteur Es nul pour « ${inp.surf} » : la mesure directe n'est pas possible sur ce type de surface.`]);
+  const Kf  = I;
+  const Sd  = dev.surface;
+  const cst = inp.cstForce ? inp.cst : (dev.autoCste ? autoCste(inp.mb) : dev.cste);
+  if (!(cst > 0)){ alerts.push(["bad","Constante de temps invalide."]); return r; }
+  const net = inp.mb - inp.bdf;
+  const Rd = {sp:Ksp, se:Ksp*Sd, f:Kf*inp.rf*inp.sf};
+  if (!(Rd.f > 0)) alerts.push(["warn","Frottis : surface frottée ou rendement de frottis nul."]);
+
+  const modes = {};
+  for (const [key,tm] of [["i",2*cst],["c",inp.tm]]){
+    const sd = SD(inp.bdf,tm,inp.tbdf), ld = LD(sd,tm);
+    const m = {tm, sd, ld, geoms:{}};
+    for (const g of ["sp","se","f"]){
+      const R = Rd[g];
+      const gg = {
+        below: net < sd,
+        val: net / R,
+        sd: sd / R,
+        ld: ld / R,
+        crit_net: inp.crit * R,              // comptage net correspondant au critère
+        crit_raw: inp.crit * R + inp.bdf,    // lecture brute correspondant au critère
+        critBelowSD: inp.crit * R < sd,
+        ldOK: ld / R <= inp.crit
+      };
+      gg.actOK = (gg.below ? gg.sd : gg.val) <= inp.crit;   // mesure conforme : activité (ou SD si « < SD ») ≤ critère
+      // résultat non exploitable : l'appareil ne peut pas démontrer le respect du critère
+      gg.hide = g !== "sp" ? hideResult(gg) : null;   // null, "ld" (LD > critère) ou "act" (activité < LD)
+      if (gg.hide) gg.actOK = false;
+      gg.conf = gg.ldOK && gg.actOK;
+      m.geoms[g] = gg;
+    }
+    modes[key] = m;
+  }
+  // temps nécessaire & BDF limite
+  const opt = {};
+  for (const g of ["se","f"]){
+    const R = Rd[g];
+    const cible = inp.crit * R;                             // comptage net visé (c/s) : LD = critère
+    const plancher = ldPlancher(K, inp.bdf, inp.tbdf);      // LD atteinte quand t_m → ∞
+    const tRaw = tempsPourLD(cible, K, inp.bdf, inp.tbdf);  // null si cible ≤ plancher
+    const unreach = tRaw === null;
+    const t = unreach ? null : Math.max(Math.ceil(tRaw*100)/100, 2*cst);   // arrondi au 1/100 s supérieur
+    const bdfLim = bdfPourLD(cible, K, inp.tm, inp.tbdf);
+    opt[g] = {t, cible, plancher, unreach, tMin: !unreach && tRaw < 2*cst, tooLong: unreach || t > 180, bdfLim, bdfOver: bdfLim === null || bdfLim < inp.bdf};
+  }
+  for (const [g,lbl] of [["se","Mesure directe"],["f","Frottis"]]){
+    const o = opt[g], cible = g==="se" ? "la mesure directe" : "la mesure sur frottis";
+    if (o.unreach) alerts.push(["warn",`${lbl} : le comptage net visé (${fmt(o.cible)} c/s) est inférieur à la LD plancher (${fmt(o.plancher)} c/s) : aucun temps de mesure ne permet d'atteindre le critère, l'appareil est inadapté pour ${cible}.`]);
+    else if (o.tooLong) alerts.push(["warn",`${lbl} : le temps de comptage nécessaire dépasse 180 s, l'appareil est inadapté pour ${cible}.`]);
+  }
+  if (inp.tm < 2*cst) alerts.push(["warn","Le temps de comptage est inférieur à 2 × la constante de temps."]);
+  if (inp.mb < inp.bdf) alerts.push(["warn","La mesure brute est inférieure au bruit de fond."]);
+  Object.assign(r,{ok:true,dev,rn,alpha,es,surf,I,Ksp,Kf,Sd,cst,net,Rd,modes,opt});
+  return r;
+}
+
+/* ---------- rendu ---------- */
+function readInputs(){
+  return {app:$("i-app").value, rn:$("i-rn").value, surf:$("i-es").value,
+    mb:num("i-mb"), tm:num("i-tm"), bdf:num("i-bdf"), tbdf:num("i-tbdf"),
+    crit:num("i-crit"), sf:num("i-sf"), rf:num("i-rf"), show:$("i-show").value,
+    cstForce:$("i-cst-force").checked, cst:num("i-cst")};
+}
+// géométries affichées selon le choix « Résultats affichés »
+function shown(inp){ return {both:["se","f"], se:["se"], f:["f"]}[inp.show] || ["se","f"]; }
+// alertes propres à une géométrie masquée : retirées de l'affichage
+function visibleAlerts(r, inp){
+  const sh = shown(inp);
+  return r.alerts.filter(([c,t])=>{
+    if (/^(Mesure directe :|Facteur Es nul)/.test(t)) return sh.includes("se");
+    if (/^Frottis :/.test(t)) return sh.includes("f");
+    return true;
+  });
+}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+// Règle de masquage du résultat : "ld" = LD > critère ; "act" = activité < LD ; "both" = les deux
+const HIDE_RULE = "ld";
+function hideResult(g){
+  const ldBad = !g.ldOK, actLow = g.below || g.val < g.ld;
+  if (ldBad && HIDE_RULE !== "act") return "ld";
+  if (actLow && HIDE_RULE !== "ld") return "act";
+  return null;
+}
+function resCell(g){ return g.hide === "ld" ? "Non exploitable" : g.hide === "act" ? "&lt; LD" : g.below ? "&lt; " + fmt(g.sd) : fmt(g.val); }
+function badge(ok, yes, no){ return `<span class="badge ${ok?"b-ok":"b-bad"}">${ok?yes:no}</span>`; }
+const MODE_LBL = {i:"Instantanée", c:"Intégrée"};
+
+// Tableau détaillé : une colonne par mode demandé (["i"], ["c"] ou ["i","c"])
+function resTable(r, inp, keys){
+  const ms = keys.map(k=>r.modes[k]);
+  const ncol = keys.length + 2;
+  let h = `<tr><th></th>${keys.map((k,j)=>`<th style="text-align:right">${keys.length>1?MODE_LBL[k]+"<br>":""}t<sub>m</sub> = ${fmt(ms[j].tm)} s</th>`).join("")}<th>Unité</th></tr>`;
+  const row = (lbl,vals,u,cls="") => `<tr class="${cls}"><td>${lbl}</td>${vals.map(v=>`<td class="n">${v}</td>`).join("")}<td class="u">${u}</td></tr>`;
+  const sec = t => `<tr class="sec"><td colspan="${ncol}">${t}</td></tr>`;
+  h += sec("Comptage");
+  h += row("Mesure nette (M<sub>b</sub> − BDF)", ms.map(()=>fmt(r.net)), "c/s");
+  h += row("Seuil de décision SD", ms.map(m=>fmt(m.sd)), "c/s");
+  h += row("Limite de détection LD", ms.map(m=>fmt(m.ld)), "c/s");
+  const geo = [["sp","Source ponctuelle","Activité","Bq"],["se","Source étalée (mesure directe)","Activité surfacique","Bq/cm²"],["f",`Frottis (surface frottée ${fmt(inp.sf)} cm²)`,"Activité surfacique de la zone frottée","Bq/cm²"]];
+  const sh = shown(inp);
+  for (const [g,title,lbl,u] of geo.filter(([g])=>sh.includes(g==="sp"?"se":g))){
+    const gs = ms.map(m=>m.geoms[g]);
+    h += sec(title);
+    if (g !== "sp") h += `<tr><td colspan="${ncol}" class="hyp">${hypText(r,g)}</td></tr>`;
+    h += row(lbl, gs.map(resCell), u, "main");
+    h += row("SD", gs.map(x=>fmt(x.sd)), u);
+    h += row("LD", gs.map(x=>fmt(x.ld)), u);
+    h += row(g==="sp" ? "Lecture brute correspondant au critère (critère pris en Bq)" : "Lecture brute correspondant au critère",
+      gs.map(x=>fmt(x.crit_raw)+(x.critBelowSD?" ⚠":"")), "c/s");
+    if (g !== "sp"){
+      h += row("Appareil adapté (LD ≤ critère de "+fmt(inp.crit)+" Bq/cm²)", gs.map(x=>badge(x.ldOK,"Adapté","Inadapté")), "");
+      h += row("Mesure conforme (activité surfacique ≤ critère)", gs.map(x=>x.hide ? `<span class="note">Pas de verdict</span>` : badge(x.actOK,"Conforme","Mesure &gt; au critère")), "");
+    }
+  }
+  { const names = {sp:"source ponctuelle (critère pris en Bq)", se:"source étalée", f:"frottis"};
+    const hit = ["sp","se","f"].filter(g=>sh.includes(g==="sp"?"se":g)).filter(g=>ms.some(m=>m.geoms[g].critBelowSD)).map(g=>names[g]);
+    if (hit.length) h += `<tr><td colspan="${ncol}" class="note">⚠ Concerne : ${hit.join(", ")}. Le comptage net correspondant au critère y est inférieur au SD : le critère n'est pas détectable dans ces conditions.</td></tr>`; }
+  return h;
+}
+
+// Encart de synthèse (écran : prefix "tile", PDF : prefix "nd-tile")
+function tileHTML(r, inp, key, g, title, cls){
+  const m = r.modes[key].geoms[g], o = r.opt[g], crit = inp.crit;
+  const items = [`LD = ${fmt(m.ld)} Bq/cm², ${m.ldOK ? "inférieure ou égale" : "supérieure"} au critère de ${fmt(crit)} Bq/cm²`];
+  if (key === "i"){
+    items.push(`Lecture brute correspondant au critère : ${fmt(m.crit_raw)} c/s${m.critBelowSD ? " (inférieure au SD : critère non détectable)" : ""}`);
+  } else {
+    items.push(o.unreach ? `Temps de comptage nécessaire : non atteignable (comptage visé ${fmt(o.cible)} c/s &lt; LD plancher ${fmt(o.plancher)} c/s)`
+      : `Temps de comptage nécessaire : ${fmt(o.t)} s${o.tooLong ? " (&gt; 180 s : appareil inadapté)" : ""}`);
+    items.push(o.bdfLim === null ? `Bruit de fond limite : aucun (critère non atteignable en ${fmt(inp.tm)} s)` : `Bruit de fond limite : ${fmt(o.bdfLim)} c/s${o.bdfOver ? " (dépassé)" : ""}`);
+  }
+  const v = (ok,yes,no) => cls === "tile" ? badge(ok,yes,no) : `<span class="${ok?"v-ok":"v-bad"}">${ok?yes:no}</span>`;
+  const verdict = `${v(m.ldOK,"Appareil adapté","Appareil inadapté")} ${m.hide ? "" : v(m.actOK,"Mesure conforme","Mesure &gt; au critère")}`;
+  return `<div class="${cls} ${m.conf?"ok":"bad"}"><h3>${title}</h3>
+    <div class="hyp">${hypText(r,g)}</div>
+    <div class="lbl">Activité surfacique (t<sub>m</sub> = ${fmt(r.modes[key].tm)} s)</div>
+    ${m.hide === "ld" ? `<div class="big">—</div><div class="lbl">Non exploitable : LD &gt; critère, pas de conclusion sur la conformité.</div>`
+      : m.hide === "act" ? `<div class="big">&lt; LD <span class="lbl">(LD = ${fmt(m.ld)} Bq/cm²)</span></div><div class="lbl">Activité inférieure à la LD : pas de verdict de mesure.</div>`
+             : `<div class="big">${resCell(m)} <span class="lbl">Bq/cm²</span></div>`}
+    <ul>${items.map(t=>`<li>${t}</li>`).join("")}</ul>
+    <div class="verdict">${verdict}</div></div>`;
+}
+function tiles(r, inp, key, cls){
+  const T = {se:"Mesure directe (source étalée)", f:"Mesure sur frottis"};
+  return shown(inp).map(g=>tileHTML(r,inp,key,g,T[g],cls)).join("");
+}
+// commentaire (hypothèse de validité) propre à chaque géométrie
+function hypText(r, g){
+  return g === "se" ? `Hypothèse : surface contrôlée &gt; surface du détecteur (${fmt(r.Sd)} cm²).`
+                    : `Hypothèse : surface du frottis &lt; surface du détecteur (${fmt(r.Sd)} cm²).`;
+}
+function optTable(r, inp){
+  const o = r.opt, G = shown(inp), H = {se:"Mesure directe<br>(source étalée)", f:"Frottis"};
+  const ncol = G.length + 2;
+  const row = (lbl,f,u,cls="") => `<tr class="${cls}"><td>${lbl}</td>${G.map(g=>`<td class="n">${f(o[g])}</td>`).join("")}<td class="u">${u}</td></tr>`;
+  const sec = t => `<tr class="sec"><td colspan="${ncol}">${t}</td></tr>`;
+  let p = `<tr><th></th>${G.map(g=>`<th style="text-align:right">${H[g]}</th>`).join("")}<th>Unité</th></tr>`;
+  p += sec(`Temps de comptage nécessaire pour que LD ≤ critère (${fmt(inp.crit)} Bq/cm²) avec un BDF de ${fmt(inp.bdf)} c/s`);
+  p += row("Comptage net visé (LD = critère × R<sub>d</sub>)", x=>fmt(x.cible), "c/s");
+  p += row("LD plancher (t<sub>m</sub> → ∞)", x=>fmt(x.plancher), "c/s");
+  const tcell = x => x.unreach ? `<span class="badge b-bad">Non atteignable</span>`
+    : fmt(x.t) + (x.tMin?" <span class='note'>(min. 2τ)</span>":"") + (x.tooLong?` <span class="badge b-bad">&gt; 180 s</span>`:"");
+  p += row("Temps de comptage", tcell, "s", "main");
+  p += sec(`Bruit de fond à ne pas dépasser pour atteindre le critère avec un temps de comptage de ${fmt(inp.tm)} s`);
+  const bcell = x => x.bdfLim === null ? `<span class="badge b-bad">Aucun</span>` : fmt(x.bdfLim) + (x.bdfOver?` <span class="badge b-bad">BDF actuel trop élevé</span>`:` <span class="badge b-ok">OK</span>`);
+  p += row("BDF limite", bcell, "c/s", "main");
+  return p;
+}
+
+function render(){
+  const inp = readInputs();
+  const r = compute(inp);
+  saveInputs();
+  $("o-alerts").innerHTML = visibleAlerts(r,inp).map(([c,t])=>`<li class="${c}">${esc(t)}</li>`).join("");
+  { const rnObj = DATA.rns.find(x=>x.name===inp.rn); const isA = !!rnObj && rnObj.type==="alpha";
+    const sh = shown(inp), esOn = isA && sh.includes("se");
+    for (const id of ["w-sf","w-rf"]) $(id).style.opacity = sh.includes("f") ? "" : ".5";
+    $("i-es").disabled = !esOn; $("w-es").style.opacity = esOn ? "" : ".5"; $("w-es").title = isA ? "" : "Sans objet : le radionucléide n'est pas un émetteur alpha"; }
+  const outs = ["o-params","o-res-c","o-tiles-c","o-opt","o-tm-c"];
+  if (!r.ok){ outs.forEach(id=>$(id).innerHTML=""); return; }
+  if (!inp.cstForce) $("i-cst").value = r.cst;
+
+  $("o-params").innerHTML = [
+    ["Type de rayonnement", r.alpha ? "Alpha" : "Bêta / gamma / X"],
+    ["Type de surface", r.alpha ? esc(inp.surf) : "sans objet"],
+    ["Facteur Es", r.alpha ? fmt(r.es) : "sans objet"],
+    ["Rendement MIARO I(A)", fmt(r.I)+" c·s⁻¹/Bq"],
+    ["K<sub>sp</sub> mesure directe", fmt(r.Ksp)+" c·s⁻¹/Bq"],
+    ["K<sub>f</sub> frottis", fmt(r.Kf)+" c·s⁻¹/Bq"],
+    ["Surface du détecteur", fmt(r.Sd)+" cm²"],
+    ["Constante de temps", fmt(r.cst)+" s"+(inp.cstForce?" (forcée)":r.dev.autoCste?" (auto)":"")]
+  ].map(([k,v])=>`<span>${k}</span><span>${v}</span>`).join("");
+
+  for (const k of ["c"]){
+    $("o-tm-"+k).innerHTML = `t<sub>m</sub> = ${fmt(r.modes[k].tm)} s`;
+    $("o-tiles-"+k).innerHTML = tiles(r, inp, k, "tile");
+    $("o-tiles-"+k).style.gridTemplateColumns = shown(inp).length === 1 ? "1fr" : "";
+    $("o-res-"+k).innerHTML = resTable(r, inp, [k]);
+  }
+  $("o-opt").innerHTML = optTable(r, inp);
+}
+
+/* ---------- sélecteurs ---------- */
+function fillSelect(sel, items, keep){
+  const prev = keep ? sel.value : null;
+  sel.innerHTML = items.map(n=>`<option>${esc(n)}</option>`).join("");
+  if (prev && items.includes(prev)) sel.value = prev;
+}
+function refreshSelectors(){
+  fillSelect($("i-app"), DATA.devices.map(d=>d.name), true);
+  const dev = DATA.devices.find(d=>d.name===$("i-app").value);
+  // radionucléides disponibles pour l'appareil (rendement renseigné), les autres en fin de liste
+  const avail = DATA.rns.map(r=>r.name).filter(n=>dev && dev.yields[n] !== undefined && dev.yields[n] !== null && dev.yields[n] !== "");
+  const prev = $("i-rn").value;
+  $("i-rn").innerHTML = DATA.rns.map(r=>{
+    const has = avail.includes(r.name);
+    return `<option value="${esc(r.name)}">${esc(r.name)}${has?"":" (pas de donnée)"}</option>`;}).join("");
+  if (prev && DATA.rns.some(r=>r.name===prev)) $("i-rn").value = prev;
+  { const prevS = $("i-es").value;
+    $("i-es").innerHTML = (DATA.surfaces||[]).map(x=>`<option value="${esc(x.name)}">${esc(x.name)} (Es = ${fmt(x.es)})</option>`).join("");
+    if (prevS && (DATA.surfaces||[]).some(x=>x.name===prevS)) $("i-es").value = prevS; }
+  $("l-crit").innerHTML = (DATA.criteres||[]).map(c=>`<option value="${c}">`).join("");
+}
+
+/* ---------- éditeur de données ---------- */
+function parseCell(v){ v = String(v).trim().replace(",","."); if (v==="") return undefined; const x = parseFloat(v); return isFinite(x) ? x : undefined; }
+function renderEditors(){
+  // appareils
+  let h = `<tr><th>Appareil</th><th>Surface (cm²)</th><th>Cste (s)</th><th>Cste auto</th><th></th></tr>`;
+  DATA.devices.forEach((d,i)=>{
+    h += `<tr><td class="name"><input data-dev="${i}" data-k="name" value="${esc(d.name)}"></td>
+      <td><input data-dev="${i}" data-k="surface" value="${d.surface}"></td>
+      <td><input data-dev="${i}" data-k="cste" value="${d.cste}"></td>
+      <td style="text-align:center"><input type="checkbox" data-dev="${i}" data-k="autoCste" ${d.autoCste?"checked":""} style="width:auto"></td>
+      <td><button class="btn sm" data-del-dev="${i}">Suppr.</button></td></tr>`;
+  });
+  $("t-dev").innerHTML = h;
+  // rendements
+  h = `<tr><th>RN \\ Appareil</th>${DATA.devices.map(d=>`<th>${esc(d.name)}</th>`).join("")}</tr>`;
+  DATA.rns.forEach(r=>{
+    h += `<tr><th style="text-align:left">${esc(r.name)}</th>` + DATA.devices.map((d,i)=>{
+      const v = d.yields[r.name];
+      const zero = v === 0;
+      return `<td class="${zero?"zero":""}"><input data-yld="${i}" data-rn="${esc(r.name)}" value="${v===undefined||v===null?"":+Number(v).toPrecision(4)}" title="${v===undefined||v===null?"":v}" size="9"></td>`;
+    }).join("") + `</tr>`;
+  });
+  $("t-yld").innerHTML = h;
+  // RN
+  h = `<tr><th>Radionucléide</th><th>Rayonnement</th><th></th></tr>`;
+  DATA.rns.forEach((r,i)=>{
+    h += `<tr><td class="name"><input data-rn-i="${i}" data-k="name" value="${esc(r.name)}"></td>
+      <td><select data-rn-i="${i}" data-k="type"><option value="alpha" ${r.type==="alpha"?"selected":""}>Alpha</option><option value="bgx" ${r.type!=="alpha"?"selected":""}>Bêta Gamma X</option></select></td>
+      <td><button class="btn sm" data-del-rn="${i}">Suppr.</button></td></tr>`;
+  });
+  $("t-rn").innerHTML = h;
+  // types de surface
+  h = `<tr><th>Type de surface</th><th>Es</th><th></th></tr>`;
+  (DATA.surfaces||[]).forEach((x,i)=>{
+    h += `<tr><td class="name"><input data-surf="${i}" data-k="name" value="${esc(x.name)}"></td>
+      <td><input data-surf="${i}" data-k="es" value="${x.es}" size="6"></td>
+      <td><button class="btn sm" data-del-surf="${i}">Suppr.</button></td></tr>`;
+  });
+  $("t-surf").innerHTML = h;
+}
+function onDataChange(){ refreshSelectors(); render(); saveData(); }
+function saveData(){
+  const ok = storeSet(STORE_DATA, {base:REF_HASH, modified:isModified(), data:DATA});
+  updateStatus(ok);
+}
+const NOTE_IDS = ["n-date","n-redac","n-com"];
+const INPUT_IDS = ["i-app","i-rn","i-mb","i-tm","i-bdf","i-tbdf","i-crit","i-sf","i-rf","i-es","i-cst"].concat(NOTE_IDS);
+function saveInputs(){
+  const s = {}; INPUT_IDS.forEach(id=>s[id]=$(id).value); s.cstForce = $("i-cst-force").checked;
+  storeSet(STORE_INP, s);
+}
+
+document.addEventListener("change", e=>{
+  const t = e.target, ds = t.dataset;
+  if (ds.dev !== undefined){
+    const d = DATA.devices[+ds.dev];
+    if (ds.k === "autoCste") d.autoCste = t.checked;
+    else if (ds.k === "name"){ const n = t.value.trim(); if (n) d.name = n; }
+    else { const v = parseCell(t.value); if (v !== undefined) d[ds.k] = v; }
+    renderEditors(); onDataChange();
+  } else if (ds.yld !== undefined){
+    const d = DATA.devices[+ds.yld], v = parseCell(t.value);
+    if (v === undefined) delete d.yields[ds.rn]; else d.yields[ds.rn] = v;
+    t.parentElement.className = v === 0 ? "zero" : "";
+    onDataChange();
+  } else if (ds.surf !== undefined){
+    const x = DATA.surfaces[+ds.surf];
+    if (ds.k === "name"){ const n = t.value.trim(); if (n){ const sel = $("i-es").value === x.name; x.name = n; refreshSelectors(); if (sel) $("i-es").value = n; } }
+    else { const v = parseCell(t.value); if (v !== undefined && v >= 0) x.es = v; }
+    renderEditors(); onDataChange();
+  } else if (ds.rnI !== undefined){
+    const r = DATA.rns[+ds.rnI];
+    if (ds.k === "name"){
+      const n = t.value.trim(); if (!n) return;
+      DATA.devices.forEach(d=>{ if (r.name in d.yields){ d.yields[n] = d.yields[r.name]; delete d.yields[r.name]; }});
+      r.name = n; renderEditors();
+    } else r.type = t.value;
+    onDataChange();
+  }
+});
+document.addEventListener("click", e=>{
+  const ds = e.target.dataset;
+  if (ds.delDev !== undefined){ if (confirm("Supprimer l'appareil « "+DATA.devices[+ds.delDev].name+" » ?")){ DATA.devices.splice(+ds.delDev,1); renderEditors(); onDataChange(); } }
+  else if (ds.delSurf !== undefined){ if (confirm("Supprimer le type de surface « "+DATA.surfaces[+ds.delSurf].name+" » ?")){ DATA.surfaces.splice(+ds.delSurf,1); renderEditors(); onDataChange(); } }
+  else if (ds.delRn !== undefined){ if (confirm("Supprimer le radionucléide « "+DATA.rns[+ds.delRn].name+" » ?")){ const n = DATA.rns[+ds.delRn].name; DATA.rns.splice(+ds.delRn,1); DATA.devices.forEach(d=>delete d.yields[n]); renderEditors(); onDataChange(); } }
+});
+function uniq(base, list){ let n = base, i = 2; while (list.includes(n)) n = base+" "+(i++); return n; }
+$("b-add-dev").onclick = ()=>{ DATA.devices.push({name:uniq("Nouvel appareil",DATA.devices.map(d=>d.name)),surface:100,cste:1,autoCste:false,yields:{}}); renderEditors(); onDataChange(); };
+$("b-add-surf").onclick = ()=>{ DATA.surfaces = DATA.surfaces || []; DATA.surfaces.push({name:uniq("Nouvelle surface",DATA.surfaces.map(x=>x.name)),es:0.25}); renderEditors(); onDataChange(); };
+$("b-add-rn").onclick  = ()=>{ DATA.rns.push({name:uniq("Nouveau RN",DATA.rns.map(r=>r.name)),type:"bgx"}); renderEditors(); onDataChange(); };
+$("b-reset").onclick   = ()=>{ if (confirm("Rétablir les données de référence ? Les modifications locales non exportées seront perdues.")){ DATA = clone(REF_DATA); STASH = null; storeDel(STORE_DATA); renderEditors(); onDataChange(); } };
+$("b-export").onclick  = ()=>{
+  const blob = new Blob([JSON.stringify(DATA,null,2)],{type:"application/json"});
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+  a.download = "strategie_mesure_donnees.json"; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+$("b-import").onchange = e=>{
+  const f = e.target.files[0]; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = ()=>{ try{
+      const d = JSON.parse(rd.result);
+      if (!Array.isArray(d.devices) || !Array.isArray(d.rns)) throw new Error("structure");
+      d.devices.forEach(x=>{ x.yields = x.yields || {}; });
+      if (!d.surfaces) d.surfaces = [];
+      DATA = d; renderEditors(); onDataChange(); alert("Données importées.");
+    } catch(err){ alert("Fichier JSON invalide."); }
+    e.target.value = ""; };
+  rd.readAsText(f);
+};
+
+/* ---------- onglets, init ---------- */
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));
+  document.querySelectorAll(".panel").forEach(p=>p.classList.toggle("on",p.id==="p-"+b.dataset.tab));
+});
+$("i-cst-force").onchange = ()=>{ $("w-cst").style.display = $("i-cst-force").checked ? "" : "none"; render(); };
+function buildNote(){
+  const inp = readInputs(), r = compute(inp);
+  const v = id => esc(($(id).value||"").trim());
+  const dv = $("n-date").value;
+  const today = (dv ? new Date(dv+"T12:00:00") : new Date()).toLocaleDateString("fr-FR",{day:"2-digit",month:"long",year:"numeric"});
+  const kv = (k,val) => `<div class="nd-kv"><span>${k}</span><b>${val}</b></div>`;
+  let h = `<header class="nd-head">
+    ${LOGO_SRC ? `<img class="nd-logo" src="${esc(LOGO_SRC)}" alt=""><div class="nd-sep"></div>` : ""}
+    <div class="nd-title"><div class="nd-kicker">Note de calcul</div>
+      <h1>Stratégie de mesure</h1>
+      <p>Contrôle de la propreté radiologique · activité surfacique · NF ISO 11929 / NF ISO 7503</p></div>
+  </header>
+  <div class="nd-meta">
+    <div><span>Date</span><b>${today}</b></div>
+    <div><span>Rédacteur</span><b>${v("n-redac") || "—"}</b></div>
+  </div>`;
+  if (v("n-com")) h += `<div class="nd-comment">${v("n-com")}</div>`;
+
+  const rnObj = DATA.rns.find(x=>x.name===inp.rn), isA = rnObj && rnObj.type==="alpha";
+  h += `<h2><i>1</i>Données d'entrée</h2><div class="nd-cols"><div>
+    ${kv("Appareil", esc(inp.app))}
+    ${kv("Radionucléide de référence", esc(inp.rn))}
+    ${kv("Type de rayonnement", isA ? "Alpha" : "Bêta / gamma / X")}
+    ${kv("Critère à atteindre", fmt(inp.crit)+" Bq/cm²")}
+    ${kv("Surface frottée", fmt(inp.sf)+" cm²")}
+    ${kv("Rendement de frottis", fmt(inp.rf))}
+  </div><div>
+    ${kv("Mesure brute", fmt(inp.mb)+" c/s")}
+    ${kv("Temps de comptage", fmt(inp.tm)+" s")}
+    ${kv("Bruit de fond", fmt(inp.bdf)+" c/s")}
+    ${kv("Temps de bruit de fond", fmt(inp.tbdf)+" s")}
+    ${kv("Type de surface", isA ? esc(inp.surf) : "sans objet")}
+    ${kv("Facteur Es", isA ? fmt(((DATA.surfaces||[]).find(x=>x.name===inp.surf)||{}).es) : "sans objet")}
+  </div></div>`;
+
+  const va = visibleAlerts(r,inp);
+  if (va.length) h += `<ul class="nd-alerts">${va.map(([c,tx])=>`<li class="${c}">${esc(tx)}</li>`).join("")}</ul>`;
+
+  if (r.ok){
+    h += `<h2><i>2</i>Paramètres de l'appareil</h2><div class="nd-cols"><div>
+      ${kv("Rendement MIARO I(A) sous 4π", fmt(r.I)+" c·s⁻¹/Bq")}
+      ${kv("K<sub>sp</sub> mesure directe", fmt(r.Ksp)+" c·s⁻¹/Bq")}
+      ${kv("K<sub>f</sub> frottis", fmt(r.Kf)+" c·s⁻¹/Bq")}
+    </div><div>
+      ${kv("Surface du détecteur", fmt(r.Sd)+" cm²")}
+      ${kv("Constante de temps", fmt(r.cst)+" s"+(inp.cstForce?" (forcée)":r.dev.autoCste?" (automatique)":""))}
+    </div></div>`;
+    h += `<h2><i>3</i>Synthèse des résultats <small>${{both:"mesure directe et frottis",se:"mesure directe",f:"mesure sur frottis"}[inp.show]} · t<sub>m</sub> = ${fmt(r.modes.c.tm)} s</small></h2><div class="nd-tiles"${shown(inp).length===1?' style="grid-template-columns:1fr"':''}>${tiles(r,inp,"c","nd-tile")}</div>`;
+    h += `<h2><i>4</i>Optimisation de la stratégie</h2><table>${optTable(r,inp)}</table>`;
+    h += `<h2 class="nd-newpage"><i>5</i>Résultats détaillés</h2><table>${resTable(r,inp,["c"])}</table>`;
+  }
+  h += `<div class="nd-sign"><div>Rédacteur · visa</div><div style="border:0"></div></div>`;
+  $("note").innerHTML = h;
+}
+window.addEventListener("beforeprint", buildNote);
+
+/* ---------- logo : image choisie (mémorisée dans le navigateur) ou fichier logo_cea.png du répertoire ---------- */
+const STORE_LOGO = "strategieMesure.logo.v1";
+let LOGO_SRC = null;
+function applyLogo(src, origin){
+  LOGO_SRC = src;
+  const show = (el)=>{ if (src){ el.src = src; el.style.display = "block"; } else { el.removeAttribute("src"); el.style.display = "none"; } };
+  show($("app-logo")); show($("o-logo-thumb"));
+  $("b-logo-del").style.display = origin === "local" ? "" : "none";
+  $("o-logo").textContent = origin === "local" ? "logo mémorisé dans ce navigateur"
+    : origin === "file" ? `fichier ${CONFIG.logoUrl} du répertoire`
+    : `aucun logo (choisis une image ou dépose ${CONFIG.logoUrl} à côté de la page)`;
+}
+function initLogo(){
+  let stored = null; try{ stored = localStorage.getItem(STORE_LOGO); }catch(e){}
+  if (stored){ applyLogo(stored,"local"); return; }
+  const img = new Image();
+  img.onload = ()=>applyLogo(CONFIG.logoUrl,"file");
+  img.onerror = ()=>applyLogo(null,"none");
+  img.src = CONFIG.logoUrl;
+}
+$("i-logo").onchange = e=>{
+  const f = e.target.files[0]; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = ()=>{
+    // réduit l'image (hauteur 240 px max) pour tenir dans le stockage du navigateur
+    const im = new Image();
+    im.onload = ()=>{
+      const sc = Math.min(1, 240/im.height), c = document.createElement("canvas");
+      c.width = Math.round(im.width*sc); c.height = Math.round(im.height*sc);
+      c.getContext("2d").drawImage(im,0,0,c.width,c.height);
+      const url = c.toDataURL("image/png");
+      let ok = true; try{ localStorage.setItem(STORE_LOGO, url); }catch(err){ ok = false; }
+      applyLogo(url,"local");
+      if (!ok) $("o-logo").textContent = "logo chargé pour cette session (le navigateur bloque sa mémorisation)";
+    };
+    im.src = rd.result;
+  };
+  rd.readAsDataURL(f); e.target.value = "";
+};
+$("b-logo-del").onclick = ()=>{ try{ localStorage.removeItem(STORE_LOGO); }catch(e){} initLogo(); };
+$("b-print").onclick = ()=>{
+  buildNote();
+  const img = document.querySelector("#note .nd-logo");
+  const go = ()=>window.print();
+  if (img && !img.complete) { img.addEventListener("load",go,{once:true}); img.addEventListener("error",go,{once:true}); }
+  else go();
+};
+NOTE_IDS.forEach(id=>$(id).addEventListener("input",saveInputs));
+["i-mb","i-tm","i-bdf","i-tbdf","i-crit","i-sf","i-rf","i-cst","i-rn","i-es","i-show"].forEach(id=>$(id).addEventListener("input",render));
+$("i-app").addEventListener("change",()=>{ refreshSelectors(); render(); });
+
+// à l'ouverture : « Surfaces lisses et propres » (à défaut, la première surface à Es = 0,25)
+function selectDefaultSurface(){
+  const L = DATA.surfaces||[];
+  const d = L.find(x=>/lisse/i.test(x.name)) || L.find(x=>x.es===0.25) || L[0];
+  if (d) $("i-es").value = d.name;
+}
+function init(){
+chooseData();
+// valeurs par défaut (reprises de la v3.3)
+refreshSelectors();
+$("i-app").value = "SAB70"; refreshSelectors();
+$("i-rn").value = "Pu239";
+$("i-mb").value = 0.01; $("i-tm").value = 200; $("i-bdf").value = 0.01; $("i-tbdf").value = 1000;
+$("i-crit").value = 0.4; $("i-sf").value = 300; $("i-rf").value = DATA.rdtFrottis ?? 0.1;
+// dernière saisie enregistrée, si elle existe
+const S = storeGet(STORE_INP);
+if (S){
+  if (DATA.devices.some(d=>d.name===S["i-app"])){ $("i-app").value = S["i-app"]; refreshSelectors(); }
+  if (DATA.rns.some(r=>r.name===S["i-rn"])) $("i-rn").value = S["i-rn"];
+  ["i-mb","i-tm","i-bdf","i-tbdf","i-crit","i-sf","i-rf","i-cst"].concat(NOTE_IDS).forEach(id=>{ if (S[id] !== undefined && S[id] !== "") $(id).value = S[id]; });
+  if (S.cstForce){ $("i-cst-force").checked = true; $("w-cst").style.display = ""; }
+}
+selectDefaultSurface();
+$("i-show").value = "both";
+renderEditors(); render(); saveData();
+if (!$("n-date").value) $("n-date").value = new Date().toISOString().slice(0,10);
+initLogo();
+}
+window.addEventListener('message', e => {
+  const m = e.data || {};
+  if (m.type === 'strategie-get') e.source.postMessage({ type: 'strategie-data', data: DATA, modified: isModified() }, '*');
+  if (m.type === 'strategie-reset-local') { storeDel(STORE_DATA); location.reload(); }
+});
+loadRef().then(init);
+})();
+</script>
+</body>
+</html>
