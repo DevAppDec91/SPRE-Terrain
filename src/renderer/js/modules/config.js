@@ -130,7 +130,13 @@ function refData() { return { inst: Ref.inst, emis: Ref.emis, balises: Ref.balis
 async function importConfig() {
   const x = await api.readExcel(); if (!x) return;
   await Ref.load();
-  const r = ConfImport.plan(x.sheets, refData(), () => crypto.randomUUID());
+  const r0 = ConfImport.plan(x.sheets, refData(), () => crypto.randomUUID());
+  // installations absentes (ex. fichier PSAC importé tel quel) : proposer de les créer
+  if (r0.manquantes.length && await UI.confirm(`${r0.manquantes.length} installation(s) citée(s) dans le fichier n'existent pas encore : ${r0.manquantes.slice(0, 25).map(esc).join(', ')}${r0.manquantes.length > 25 ? '…' : ''}.<br><br>Les créer pendant l'import ?`, { ok: 'Créer les installations', title: 'Installations manquantes' }))
+    return importPlan(x, ConfImport.plan(x.sheets, refData(), () => crypto.randomUUID(), { creerInstallations: true }));
+  return importPlan(x, r0);
+}
+function importPlan(x, r) {
   const LIB = { installations: 'Installations', groupes: "Groupes d'installations", emissaires: 'Émissaires', balises: 'Balises', moyens: 'Moyens de surveillance', agents: 'Agents' };
   const rows = Object.keys(LIB).filter(k => r.counts[k]).map(k => `<tr><td>${LIB[k]}</td><td class="n">${r.counts[k].crees}</td><td class="n">${r.counts[k].maj}</td></tr>`).join('');
   const nOps = r.ops.length;

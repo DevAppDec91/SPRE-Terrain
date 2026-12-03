@@ -109,7 +109,9 @@ let pl = CI.plan(xm.sheets, { inst: [], emis: [], balises: [], agents: [], group
 ok(pl.ops.length === 0 && pl.errors.length === 0, 'modèle vierge : lignes EXEMPLE ignorées');
 sh('Installations').push(['OSIRIS', 'INB 40', '635F', '\\\\srv\\plans', '']);
 sh('Émissaires').push(['OSIRIS', 'E12', 'EIP', ''], ['OSIRIS', 'E13', 'xyz', '']);
-sh('Balises').push(['OSIRIS', 'BAL-01', 'Aérosol', 'SN1', 'L102', '1,25', 'AIP', '']);
+const rowBy = (feuille, o) => sh(feuille)[0].map(h => o[h] ?? '');
+sh('Balises').push(rowBy('Balises', { 'INSTALLATION *': 'OSIRIS', 'NOM DE LA BALISE *': 'BAL-01', TYPE: 'aerosol bg', 'N° de série': 'SN1', 'Emplacement (local)': 'L102', 'EIP/AIP': 'AIP',
+  Capteur: 'CFSB', 'RELIEE A UN TCR': 'OUI', 'RCA ref (Bq/m3)': 1160, 'Kr (µCi/m3)': '0,0313', Kd: 0.23, Kp: 1, Kc: 1, X: 'Sans objet', S1: '1 LDO', S2: '80 LDO', SEXP: 0, SLI: 3 }));
 sh('Moyens de surveillance').push(['OSIRIS', 'E12', 'Émissaire', 'PIAFF', 'Oui', 'P-42', 'Horaire (h)', 3, 20, '', '2026-01-02'],
   ['OSIRIS', 'E12', 'Émissaire', 'Barboteur H3', 'Non', '', '', '', '', 'Eau', ''], ['OSIRIS', 'BAL-01', 'Balise', 'aerosol', '', '', '', 10, 0.15, '', ''],
   ['OSIRIS', 'E99', 'Émissaire', 'PIAFF', '', '', '', '', '', '', ''], ['OSIRIS', 'E12', 'Émissaire', 'Neutron', '', '', '', '', '', '', '']);
@@ -120,7 +122,8 @@ const op = (t, f) => pl.ops.filter(o => o.table === t).map(o => o.obj).find(f);
 const e12 = op('emissaires', o => o.nom === 'E12'), bal = op('balises', o => o.nom === 'BAL-01'), osi = op('installations', o => o.nom === 'OSIRIS');
 ok(osi && e12 && e12.installation_id === osi.id && e12.classement === 'EIP', 'import : installation et émissaire liés');
 ok(e12.surveillances.length === 2 && e12.surveillances[0].compteur === 'horaire' && Math.abs(e12.surveillances[0].tolerance - 0.2) < 1e-9 && e12.surveillances[1].suivi === 0, 'import : moyens de surveillance (compteur, tolérance %, coche fiche de suivi)');
-ok(bal.coefficient === 1.25 && bal.surveillances[0].type_id === 'ts-aerosol' && bal.surveillances[0].suivi === 1 && bal.surveillances[0].tolerance === 0.15, 'import : balise, coefficient, moyen par code');
+ok(bal.type === 'AEROSOL BG' && bal.capteur === 'CFSB' && bal.tcr === 'Oui' && bal.classement === 'AIP' && bal.rca_ref === 1160 && bal.kr === 0.0313 && bal.kd === 0.23 && bal.x === 'Sans objet' && bal.s1 === '1 LDO' && bal.sli === 3 && bal.sexp === 0, 'import : balise (voie) avec capteur, TCR, coefficients et seuils');
+ok(bal.surveillances[0].type_id === 'ts-aerosol' && bal.surveillances[0].suivi === 1 && bal.surveillances[0].tolerance === 0.15, 'import : moyen de surveillance de la balise par code');
 const ag = op('agents', o => o.matricule === 'A001');
 ok(ag.installations[0] === osi.id && ag.groupes.length === 1 && ag.actif === 1, 'import : agent affecté à installation et groupe');
 ok(pl.errors.length === 4 && pl.errors.some(e => /E13|xyz/.test(e)) && pl.errors.some(e => /E99/.test(e)) && pl.errors.some(e => /Neutron/.test(e)) && pl.errors.some(e => /A002|obligatoires/.test(e)), 'import : erreurs signalées ligne par ligne');
@@ -129,6 +132,22 @@ const data = { inst: [], emis: [], balises: [], agents: [], groupes: [], types }
 pl.ops.forEach(o => { const t = { installations: 'inst', emissaires: 'emis', balises: 'balises', agents: 'agents', groupes: 'groupes' }[o.table]; const L = data[t]; const i = L.findIndex(x => x.id === o.obj.id); if (i < 0) L.push(Object.assign({}, o.obj)); else Object.assign(L[i], o.obj); });
 const exp = CI.exporter(data), pl2 = CI.plan(exp, data, uid);
 ok(pl2.errors.length === 0 && Object.values(pl2.counts).every(c => c.crees === 0), 'export puis réimport : aucune création, aucune erreur');
+
+/* ---- Liste des voies de radioprotection PSAC : lecture directe de la feuille BDD (sans enregistrement) ---- */
+const PSAC = process.env.PSAC || '/mnt/user-data/uploads/83b2c4d6-Liste_des_voies_de_radioprotection_du_CEA_PSAC.xlsx';
+if (fs.existsSync(PSAC)) {
+  const xp = readExcel(PSAC);
+  const vide = { inst: [], emis: [], balises: [], agents: [], groupes: [], types };
+  const p1 = CI.plan(xp.sheets, vide, uid);
+  ok(p1.manquantes.length === 23 && !p1.ops.length, 'PSAC : 23 installations inconnues signalées, rien à enregistrer sans elles');
+  const p2 = CI.plan(xp.sheets, vide, uid, { creerInstallations: true });
+  const B = p2.ops.filter(o => o.table === 'balises').map(o => o.obj);
+  ok(p2.counts.installations.crees === 23 && B.length >= 375, `PSAC : 23 installations et ${B.length} balises préparées`);
+  ok(B.every(b => !b.type || CI.TYPES_BALISE.includes(b.type)), 'PSAC : types homogénéisés (« iRRADIATION GAMMA » → IRRADIATION GAMMA)');
+  const che = B.find(b => b.nom === 'CHE-G' && b.rca_ref === 27300000);
+  ok(che && che.kr === 737 && che.kd === 0.045 && che.c === 1 && che.x === 1.8 && che.s2 === '80 LDO' && che.tcr === 'Oui', 'PSAC : coefficients et seuils de CHE-G lus');
+  console.log('  PSAC :', p2.errors.length, 'ligne(s) en erreur', p2.errors.slice(0, 3));
+}
 
 /* ---- Fusion des bases locale / réseau ---- */
 (async () => {

@@ -15,7 +15,13 @@
   const SHEETS = {
     installations: { nom: 'Installations', cols: [['nom', "Nom de l'installation *"], ['inb', 'INB / ICPE'], ['batiment', 'Bâtiment(s)'], ['rep_plans', 'Répertoire des plans'], ['commentaire', 'Commentaire']] },
     emissaires: { nom: 'Émissaires', cols: [['inst', 'Installation *'], ['nom', "Nom / repère de l'émissaire *"], ['classement', 'Classement EIP / AIP'], ['commentaire', 'Commentaire']] },
-    balises: { nom: 'Balises', cols: [['inst', 'Installation *'], ['nom', 'Nom / repère de la balise *'], ['type', 'Type'], ['numero', 'N° de série'], ['emplacement', 'Emplacement (local)'], ['coefficient', 'Coefficient'], ['classement', 'Classement EIP / AIP'], ['commentaire', 'Commentaire']] },
+    /* Balises (voies de radioprotection) : 20 premières colonnes dans l'ordre de la « Liste des voies de radioprotection du CEA PSAC » (feuille BDD),
+       pour pouvoir y coller directement les lignes de ce fichier */
+    balises: { nom: 'Balises', alias: ['BDD'], cols: [['inst', 'INSTALLATION *', ['Installation *']], ['type', 'TYPE', ['Type']], ['nom', 'NOM DE LA BALISE *', ['Nom / repère de la balise *']],
+      ['capteur', 'Capteur'], ['tcr', 'RELIEE A UN TCR'], ['eip_delai', 'EIP'], ['rca_ref', 'RCA ref (Bq/m3)'], ['kr', 'Kr (µCi/m3)'], ['kd', 'Kd'], ['kp', 'Kp'], ['kt', 'Kt'], ['kc', 'Kc'],
+      ['c', 'C'], ['x', 'X'], ['s1', 'S1'], ['s2', 'S2'], ['s3', 'S3'], ['sexp', 'SEXP'], ['sli', 'SLI'], ['classement', 'EIP/AIP', ['Classement EIP / AIP']],
+      ['numero', 'N° de série'], ['emplacement', 'Emplacement (local)'], ['commentaire', 'Commentaire']],
+      extra: [['coefficient', 'Coefficient (ancien champ)', ['Coefficient']]] },   // ancien modèle (v1) : encore lu à l'import
     moyens: { nom: 'Moyens de surveillance', cols: [['inst', 'Installation *'], ['element', 'Élément *'], ['kind', "Type d'élément *"], ['moyen', 'Moyen de surveillance *'], ['suivi', 'Remplir la fiche de suivi'], ['appareil', 'Appareil / n° de série'], ['compteur', 'Type de compteur'], ['debit_th', 'Débit théorique (m³/h)'], ['tolerance', 'Tolérance volume (%)'], ['liquide', 'Liquide'], ['mise_service', 'Mise en service']] },
     agents: { nom: 'Agents', cols: [['nom', 'Nom *'], ['prenom', 'Prénom *'], ['matricule', 'Matricule *'], ['fonction', 'Fonction'], ['actif', 'Actif'], ['installations', 'Installations (séparées par ;)'], ['groupes', 'Groupes (séparés par ;)']] },
     groupes: { nom: 'Groupes', cols: [['nom', 'Nom du groupe *'], ['installations', 'Installations (séparées par ;)'], ['commentaire', 'Commentaire']] }
@@ -23,18 +29,18 @@
 
   function readSheet(sheets, key) {
     const def = SHEETS[key];
-    const sh = sheets.find(s => N(s.name) === N(def.nom));
+    const sh = sheets.find(s => N(s.name) === N(def.nom)) || sheets.find(s => (def.alias || []).some(a => N(s.name) === N(a)));
     if (!sh || !sh.rows.length) return { found: false, rows: [] };
     const head = (sh.rows[0] || []).map(N);
     const idx = {}; const missing = [];
-    def.cols.forEach(([k, h]) => { const i = head.indexOf(N(h)); idx[k] = i; if (i < 0 && h.endsWith('*')) missing.push(h); });
+    def.cols.concat(def.extra || []).forEach(([k, h, al]) => { let i = head.indexOf(N(h)); for (const a of (al || [])) if (i < 0) i = head.indexOf(N(a)); idx[k] = i; if (i < 0 && h.endsWith('*')) missing.push(h); });
     const rows = [];
     for (let r = 1; r < sh.rows.length; r++) {
       const R = sh.rows[r] || [];
       if (!R.some(c => T(c) !== '')) continue;
       if (isEx(R[0])) continue;
       const o = { _ligne: r + 1 };
-      def.cols.forEach(([k]) => { o[k] = idx[k] >= 0 ? R[idx[k]] : null; });
+      def.cols.concat(def.extra || []).forEach(([k]) => { o[k] = idx[k] >= 0 ? R[idx[k]] : null; });
       rows.push(o);
     }
     return { found: true, rows, missing, feuille: sh.name };
@@ -42,13 +48,21 @@
   const yes = v => { const t = N(v); return t === '' ? null : ['oui', 'o', 'yes', 'x', '1', 'vrai', 'true'].includes(t); };
   const compteur = v => { const t = N(v); if (!t) return ''; if (t.includes('horaire') || t === 'h') return 'horaire'; if (t.includes('volum') || t.includes('m3') || t.includes('metrique')) return 'metrique'; if (t.includes('aucun')) return 'aucun'; return null; };
   const classement = v => { const t = N(v); if (!t) return ''; if (t === 'eip') return 'EIP'; if (t === 'aip') return 'AIP'; if (t.startsWith('non')) return 'Non EIP'; return null; };
+  /* types de voies de la liste PSAC (casse homogénéisée) */
+  const TYPES_BALISE = ['AEROSOL BG', 'AEROSOL A', 'GAZ', 'IRRADIATION GAMMA', 'IRRADIATION NEUTRON', 'IODE', 'TRITIUM', 'CONTAMINATION', 'AUTRE'];
+  const typeBalise = v => { const t = T(v); if (!t) return ''; return TYPES_BALISE.find(x => N(x) === N(t)) || t; };
+  /* champs « voie de radioprotection » d'une balise : [clé, en-tête PSAC, libellé, nature] */
+  const VOIE = [['capteur', 'Capteur', 'Capteur', 't'], ['tcr', 'RELIEE A UN TCR', 'Reliée à un TCR', 'yn'], ['eip_delai', 'EIP', 'EIP (délai)', 't'],
+    ['rca_ref', 'RCA ref (Bq/m3)', 'RCA réf. (Bq/m³)', 'n'], ['kr', 'Kr (µCi/m3)', 'Kr (µCi/m³)', 'n'], ['kd', 'Kd', 'Kd', 'n'], ['kp', 'Kp', 'Kp', 'n'], ['kt', 'Kt', 'Kt', 'n'],
+    ['kc', 'Kc', 'Kc', 'n'], ['c', 'C', 'C', 'n'], ['x', 'X', 'X', 'nt'], ['s1', 'S1', 'Seuil S1', 't'], ['s2', 'S2', 'Seuil S2', 't'], ['s3', 'S3', 'Seuil S3', 't'],
+    ['sexp', 'SEXP', 'SEXP', 'nt'], ['sli', 'SLI', 'SLI', 'nt']];
   const kindOf = v => { const t = N(v); return t.startsWith('emis') ? 'emissaire' : t.startsWith('bal') ? 'balise' : null; };
   const list = v => T(v).split(/[;\n]/).map(x => x.trim()).filter(Boolean);
   /* n'écrit que les cellules renseignées (une cellule vide ne modifie pas la valeur existante) */
   function put(o, k, v) { if (v !== null && v !== undefined && v !== '') o[k] = v; }
 
   /* data : { inst, emis, balises, agents, groupes, types } (listes actuelles de l'application) */
-  function plan(sheets, data, uuid) {
+  function plan(sheets, data, uuid, opts = {}) {
     const errors = [], warn = [], counts = {};
     const cnt = (t, k) => { counts[t] = counts[t] || { crees: 0, maj: 0 }; counts[t][k]++; };
     const out = new Map();   // id -> { table, obj }
@@ -67,7 +81,13 @@
       put(o, 'inb', T(r.inb)); put(o, 'batiment', T(r.batiment)); put(o, 'rep_plans', T(r.rep_plans)); put(o, 'commentaire', T(r.commentaire));
       save('installations', o, isNew);
     }
-    const instId = (nom, feuille, ligne) => { const i = inst.get(N(nom)); if (!i) E(feuille, ligne, `installation « ${T(nom)} » inconnue (ni dans la feuille Installations, ni dans l'application).`); return i ? i.id : null; };
+    const manquantes = new Set();
+    const instId = (nom, feuille, ligne) => {
+      let i = inst.get(N(nom));
+      if (!i && T(nom) && opts.creerInstallations) { i = { id: uuid(), nom: T(nom) }; inst.set(N(nom), i); save('installations', { id: i.id, nom: i.nom }, true); }
+      if (!i) { if (T(nom)) manquantes.add(T(nom)); E(feuille, ligne, `installation « ${T(nom)} » inconnue (ni dans la feuille Installations, ni dans l'application).`); }
+      return i ? i.id : null;
+    };
 
     /* --- groupes --- */
     const grp = new Map(data.groupes.map(g => [N(g.nom), Object.assign({}, g)]));
@@ -95,8 +115,12 @@
         const cl = classement(r.classement); if (cl === null) E(feuille, r._ligne, `classement « ${T(r.classement)} » non reconnu (EIP, AIP ou Non EIP).`); else put(o, 'classement', cl);
         put(o, 'commentaire', T(r.commentaire));
         if (kind === 'balise') {
-          put(o, 'type', T(r.type)); put(o, 'numero', T(r.numero)); put(o, 'emplacement', T(r.emplacement));
-          if (T(r.coefficient)) { const c = num(r.coefficient); if (c === null) E(feuille, r._ligne, `coefficient « ${T(r.coefficient)} » non numérique.`); else o.coefficient = c; }
+          put(o, 'type', typeBalise(r.type)); put(o, 'numero', T(r.numero)); put(o, 'emplacement', T(r.emplacement)); put(o, 'capteur', T(r.capteur)); put(o, 'eip_delai', T(r.eip_delai));
+          if (T(r.tcr)) { const y = yes(r.tcr); if (y === null) E(feuille, r._ligne, `« Reliée à un TCR » : OUI ou NON attendu.`); else o.tcr = y ? 'Oui' : 'Non'; }
+          for (const k of ['rca_ref', 'kr', 'kd', 'kp', 'kt', 'kc', 'c', 'coefficient']) if (T(r[k])) { const c = num(r[k]); if (c === null) E(feuille, r._ligne, `${k === 'coefficient' ? 'coefficient' : VOIE.find(v => v[0] === k)[2]} « ${T(r[k])} » non numérique.`); else o[k] = c; }
+          // X, SEXP, SLI : nombre, ou texte (« Sans objet ») ; S1, S2, S3 : texte avec unité (« 1 LDO », « 1 800 Bq/m3 »)
+          for (const k of ['x', 'sexp', 'sli']) if (T(r[k])) { const c = num(r[k]); o[k] = c !== null && /^[\s\d.,eE+-]+$/.test(T(r[k])) ? c : T(r[k]); }
+          for (const k of ['s1', 's2', 's3']) put(o, k, T(r[k]));
         }
         if (isNew) o.surveillances = [];
         save(table, o, isNew);
@@ -141,7 +165,7 @@
     }
     const order = ['installations', 'groupes', 'emissaires', 'balises', 'agents'];
     const ops = [...out.values()].sort((a, b) => order.indexOf(a.table) - order.indexOf(b.table));
-    return { ops, errors, warn, counts };
+    return { ops, errors, warn, counts, manquantes: [...manquantes] };
   }
 
   /* Export de la configuration actuelle au format du modèle (aller-retour possible) */
@@ -158,12 +182,12 @@
     return [
       { name: 'Installations', rows: [H('installations'), ...data.inst.map(i => [i.nom, i.inb || '', i.batiment || '', i.rep_plans || '', i.commentaire || ''])] },
       { name: 'Émissaires', rows: [H('emissaires'), ...data.emis.map(e => [instNom(e.installation_id), e.nom, e.classement || '', e.commentaire || ''])] },
-      { name: 'Balises', rows: [H('balises'), ...data.balises.map(b => [instNom(b.installation_id), b.nom, b.type || '', b.numero || '', b.emplacement || '', num(b.coefficient) ?? '', b.classement || '', b.commentaire || ''])] },
+      { name: 'Balises', rows: [H('balises'), ...data.balises.map(b => SHEETS.balises.cols.map(([k]) => k === 'inst' ? instNom(b.installation_id) : (b[k] ?? '')))] },
       { name: 'Moyens de surveillance', rows: [H('moyens'), ...moy] },
       { name: 'Agents', rows: [H('agents'), ...data.agents.map(a => [a.nom, a.prenom, a.matricule, a.fonction || '', a.actif === 0 || a.actif === false ? 'Non' : 'Oui', (a.installations || []).map(instNom).filter(Boolean).join(' ; '), (a.groupes || []).map(id => (data.groupes.find(g => g.id === id) || {}).nom).filter(Boolean).join(' ; ')])] },
       { name: 'Groupes', rows: [H('groupes'), ...data.groupes.map(g => [g.nom, (g.installations || []).map(instNom).filter(Boolean).join(' ; '), g.commentaire || ''])] }
     ];
   }
 
-  return { SHEETS, plan, exporter, N };
+  return { SHEETS, plan, exporter, N, VOIE, TYPES_BALISE };
 });

@@ -41,7 +41,7 @@ const errors = [];
   await shot('04_emissaires');
 
   // balise avec fiche de suivi
-  await win.click('.tabs button[data-t=bal]'); await win.click('#b-new'); await win.fill('.modal [data-k=nom]', 'BAL-AERO-01'); await win.fill('.modal [data-k=coefficient]', '1,25');
+  await win.click('.tabs button[data-t=bal]'); await win.click('#b-new'); await win.fill('.modal [data-k=nom]', 'BAL-AERO-01'); if (await win.$('.modal [data-k=coefficient]')) throw new Error('ancien champ coefficient affiché'); await win.fill('.modal [data-k=type]', 'AEROSOL BG'); await win.fill('.modal [data-k=capteur]', 'CFSB'); await win.click('.modal [data-k=tcr] [data-v=Oui]'); await win.fill('.modal [data-k=rca_ref]', '1160'); await win.fill('.modal [data-k=kd]', '0,23'); await win.fill('.modal [data-k=x]', 'Sans objet'); await win.fill('.modal [data-k=s1]', '1 LDO');
   if (await win.$('.modal .form [data-k=suivi]:not([data-surv] *)')) {} await win.click('.modal [data-sv-chips] >> text=Aérosol'); await win.fill('.modal [data-surv=ts-aerosol] [data-k=debit_th]', '10');
   await shot('04b_balise'); await win.click('.modal .btn.pri'); await win.waitForTimeout(500); await shot('04c_balises');
   // plans SVG multicalques
@@ -146,6 +146,13 @@ const errors = [];
   await mockOpen(path.join(OUT, xf)); await win.click('#cx-imp'); await win.waitForSelector('.modal .mb table, .modal .empty'); await shot('24c_import_config');
   console.log('aperçu import :', await win.$eval('.modal .mb', e => e.innerText.replace(/\s+/g, ' ').slice(0, 200)));
   await win.click('.modal .btn.pri'); await win.waitForTimeout(800);
+  // import direct de la liste PSAC (feuille BDD) dans la base de test, avec création des installations manquantes
+  await mockOpen('/mnt/user-data/uploads/83b2c4d6-Liste_des_voies_de_radioprotection_du_CEA_PSAC.xlsx'); await win.click('#cx-imp');
+  await win.waitForSelector('.modal >> text=Installations manquantes'); await shot('24d_psac_manquantes'); await win.click('.modal .btn.pri');
+  await win.waitForSelector('.modal .mb table'); console.log('aperçu PSAC :', await win.$eval('.modal .mb', e => e.innerText.replace(/\s+/g, ' ').slice(0, 160)));
+  await win.click('.modal .btn.pri'); await win.waitForTimeout(3000);
+  await win.evaluate(() => App.go('installation', { id: Ref.inst.find(i => i.nom === 'INB 50').id, tab: 'bal' })); await win.waitForTimeout(800); await shot('24e_balises_inb50');
+  await win.click('#view tbody tr:nth-child(1)'); await win.waitForSelector('.modal [data-k=kd]'); await shot('24f_balise_fiche'); await win.click('.modal [data-x]');
   await win.click('#st-wifi'); await win.waitForTimeout(500); await shot('24_wifi');
   const st = await win.evaluate(() => api.status());
   console.log('état base :', JSON.stringify(st.db));

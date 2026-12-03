@@ -154,37 +154,55 @@ function editEmissaire(inst, e) {
 }
 
 /* ---------- Balises ---------- */
-const BAL_TYPES = ['Aérosol', 'Gaz', 'Iode', 'Tritium', 'Débit de dose (gamma)', 'Neutron', 'Contamination', 'Autre'];
+const BAL_TYPES = ConfImport.TYPES_BALISE;
+/* Balises = voies de radioprotection (champs de la « Liste des voies de radioprotection du CEA PSAC ») */
+const VOIE_F = ConfImport.VOIE.map(([k, , l, t]) => ({ k, l, t: t === 'n' ? 'num' : t === 'yn' ? 'seg' : 'text', opts: t === 'yn' ? [{ v: 'Oui', l: 'OUI' }, { v: 'Non', l: 'NON' }] : undefined, ph: t === 'nt' ? 'nombre ou « Sans objet »' : k.startsWith('s') && t === 't' ? 'ex. 1 LDO' : '' }));
+const vnum = v => { const x = Calc.num(v); return x === null ? esc(v ?? '') : UI.fmt(x, 6); };
 async function balPane(pane, inst) {
   const L = (await api.list('balises', { where: { installation_id: inst.id } })).sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'));
-  pane.innerHTML = `<div class="bar"><span class="muted">${L.length} balise(s)</span><span class="sp"></span><button class="btn" id="b-xl">Exporter Excel</button><button class="btn pri" id="b-new">＋ Nouvelle balise</button></div>
+  pane.innerHTML = `<div class="bar"><span class="muted">${L.length} voie(s) / balise(s)</span><span class="sp"></span><button class="btn" id="b-xl">Exporter Excel</button><button class="btn pri" id="b-new">＋ Nouvelle balise</button></div>
     ${UI.table([
-      { l: 'Balise', f: b => `<b>${esc(b.nom)}</b>` }, { l: 'Type', k: 'type' }, { l: 'N° / série', k: 'numero' }, { l: 'Emplacement', k: 'emplacement' },
-      { l: 'Coefficient', n: true, f: b => UI.fmt(Calc.num(b.coefficient), 6) }, { l: 'EIP / AIP', f: b => clsBadge(b.classement) },
+      { l: 'Balise', f: b => `<b>${esc(b.nom)}</b>` }, { l: 'Type', k: 'type' }, { l: 'Capteur', k: 'capteur' },
+      { l: 'TCR', f: b => b.tcr === 'Oui' ? '<span class="badge b-ok">Oui</span>' : b.tcr === 'Non' ? '<span class="badge b-mut">Non</span>' : '' },
+      { l: 'EIP / AIP', f: b => clsBadge(b.classement) + (b.eip_delai ? ` <span class="small muted">${esc(b.eip_delai)}</span>` : '') },
+      { l: 'RCA réf. (Bq/m³)', n: true, f: b => vnum(b.rca_ref) }, { l: 'Kr (µCi/m³)', n: true, f: b => vnum(b.kr) }, { l: 'Kd', n: true, f: b => vnum(b.kd) },
+      { l: 'Kp', n: true, f: b => vnum(b.kp) }, { l: 'Kt', n: true, f: b => vnum(b.kt) }, { l: 'Kc', n: true, f: b => vnum(b.kc) }, { l: 'C', n: true, f: b => vnum(b.c) }, { l: 'X', n: true, f: b => vnum(b.x) },
+      { l: 'S1', k: 's1' }, { l: 'S2', k: 's2' }, { l: 'S3', k: 's3' }, { l: 'SEXP', n: true, f: b => vnum(b.sexp) }, { l: 'SLI', n: true, f: b => vnum(b.sli) },
       { l: 'Moyens de surveillance (✓ = fiche de suivi)', f: b => survTags(Object.assign({ kind: 'balise' }, b)) },
-      { l: 'Commentaire', k: 'commentaire' },
       { l: '', f: b => Ref.survsEnSuivi(Object.assign({ kind: 'balise' }, b)).length ? `<button class="btn sm" data-suivi="${b.id}">Suivi →</button>` : '' }
-    ], L, { click: true, empty: 'Aucune balise.' })}<datalist id="dl-bal">${BAL_TYPES.map(t => `<option value="${esc(t)}">`).join('')}</datalist>`;
-  const F = [{ k: 'nom', l: 'Nom / repère de la balise', req: true }, { k: 'type', l: 'Type', list: 'dl-bal' }, { k: 'numero', l: 'N° de série' }, { k: 'emplacement', l: 'Emplacement (local)' },
-    { k: 'coefficient', l: 'Coefficient', t: 'num' }, { k: 'classement', l: 'EIP / AIP', t: 'select', opts: CLASSEMENTS }, { k: 'commentaire', l: 'Commentaire', t: 'textarea' }];
+    ], L, { click: true, empty: 'Aucune balise. Saisissez-les ici ou importez-les avec le modèle Excel (Configuration → Installations & émissaires).' })}<datalist id="dl-bal">${BAL_TYPES.map(t => `<option value="${esc(t)}">`).join('')}</datalist>`;
+  const F_ID = [{ k: 'nom', l: 'Nom de la balise', req: true }, { k: 'type', l: 'Type', list: 'dl-bal' }, VOIE_F[0], VOIE_F[1],
+    { k: 'classement', l: 'EIP / AIP', t: 'select', opts: CLASSEMENTS }, VOIE_F[2], { k: 'numero', l: 'N° de série' }, { k: 'emplacement', l: 'Emplacement (local)' }];
+  const F_K = VOIE_F.filter(f => ['rca_ref', 'kr', 'kd', 'kp', 'kt', 'kc', 'c', 'x'].includes(f.k));
+  const F_S = VOIE_F.filter(f => ['s1', 's2', 's3', 'sexp', 'sli'].includes(f.k));
+  const F_C = [{ k: 'commentaire', l: 'Commentaire', t: 'textarea' }];
   const edit = b => {
     const isNew = !b; b = b || {};
+    // X, SEXP, SLI (nombre ou texte) : affichage avec virgule décimale
+    b = Object.assign({}, b); for (const k of ['x', 'sexp', 'sli']) if (typeof b[k] === 'number') b[k] = String(b[k]).replace('.', ',');
+    const F_OLD = Calc.num(b.coefficient) !== null ? [{ k: 'coefficient', l: 'Coefficient (ancien champ)', t: 'num' }] : [];
+    const ALL = F_ID.concat(F_K, F_OLD, F_S, F_C);
     let readSurv = null;
     const m = UI.modal({ title: isNew ? 'Nouvelle balise' : 'Balise · ' + b.nom, wide: true,
-      body: UI.form(F, b) + `<h3 style="margin:18px 0 8px">Moyens de surveillance (facultatif)</h3><p class="muted small" style="margin:-4px 0 8px">Ajoutez un moyen et cochez « Remplir la fiche de suivi » si cette balise doit avoir une fiche de suivi.</p>${survEditorHtml(b.surveillances)}`,
+      body: `<h3 style="margin:0 0 8px">Identification</h3>${UI.form(F_ID, b)}<h3 style="margin:18px 0 8px">Coefficients</h3>${UI.form(F_K.concat(F_OLD), b)}
+        <h3 style="margin:18px 0 8px">Seuils</h3>${UI.form(F_S, b)}<div style="margin-top:12px">${UI.form(F_C, b)}</div>
+        <h3 style="margin:18px 0 8px">Moyens de surveillance (facultatif)</h3><p class="muted small" style="margin:-4px 0 8px">Ajoutez un moyen et cochez « Remplir la fiche de suivi » si cette balise doit avoir une fiche de suivi.</p>${survEditorHtml(b.surveillances)}`,
       buttons: [...(isNew ? [] : [{ label: 'Supprimer', cls: 'danger', onClick: async () => { if (!await UI.confirm('Supprimer cette balise ?', { ok: 'Supprimer', danger: true })) return false; await api.remove('balises', b.id); App.render(); } }]),
         '|', { label: 'Annuler' }, { label: 'Enregistrer', cls: 'pri', onClick: async mm => {
-          const val = UI.read(mm.body, F); if (!val.nom) { UI.toast('Nom obligatoire.', 'bad'); return false; }
-          const sv = readSurv();
-          await api.save('balises', Object.assign(isNew ? {} : { id: b.id }, val, { installation_id: inst.id, surveillances: sv })); await Ref.load(); UI.toast('Balise enregistrée.', 'ok'); App.render();
+          const val = UI.read(mm.body, ALL); if (!val.nom) { UI.toast('Nom obligatoire.', 'bad'); return false; }
+          // X, SEXP, SLI : nombre ou texte (« Sans objet »)
+          for (const k of ['x', 'sexp', 'sli']) { const raw = $(`[data-k=${k}]`, mm.body).value.trim(); const n = Calc.num(raw); val[k] = raw === '' ? null : n !== null && /^[\s\d.,eE+-]+$/.test(raw) ? n : raw; }
+          await api.save('balises', Object.assign(isNew ? {} : { id: b.id }, val, { installation_id: inst.id, surveillances: readSurv() })); await Ref.load(); UI.toast('Balise enregistrée.', 'ok'); App.render();
         } }] });
     UI.bind(m.body);
     readSurv = survEditorBind(m.body, b.surveillances, Object.assign({ kind: 'balise' }, b));
   };
   $$('tr.click', pane).forEach(tr => tr.onclick = ev => { const s2 = ev.target.closest('[data-suivi]'); if (s2) return App.go('suivi', { inst: inst.id, emis: s2.dataset.suivi }); edit(L[+tr.dataset.i]); });
   $('#b-new', pane).onclick = () => edit(null);
-  $('#b-xl', pane).onclick = () => api.writeExcel(`Balises_${inst.nom}.xlsx`, [{ name: 'Balises', cols: [20, 16, 14, 20, 12, 10, 30],
-    rows: [['Balise', 'Type', 'N° série', 'Emplacement', 'Coefficient', 'EIP/AIP', 'Fiche de suivi', 'Commentaire'], ...L.map(b => [b.nom, b.type, b.numero, b.emplacement, Calc.num(b.coefficient), b.classement, Ref.survsEnSuivi(Object.assign({ kind: 'balise' }, b)).map(s => survLabel(s)).join(', ') || 'Non', b.commentaire])] }]);
+  $('#b-xl', pane).onclick = () => {
+    const sh = ConfImport.exporter({ inst: [inst], emis: [], balises: L, agents: [], groupes: [], types: Ref.types }).find(x => x.name === 'Balises');
+    api.writeExcel(`Balises_${inst.nom}.xlsx`, [{ name: 'Balises', rows: sh.rows, cols: sh.rows[0].map(h => Math.max(8, Math.min(26, String(h).length + 3))) }]);
+  };
 }
 
 /* ---------- Plans ---------- */

@@ -24,7 +24,8 @@ LISTES = {
     "Type d'élément": ['Émissaire', 'Balise'],
     'Type de compteur': ['Volumétrique (m³)', 'Horaire (h)'],
     'Liquide': ['Eau', 'Soude'],
-    'Type de balise': ['Aérosol', 'Gaz', 'Iode', 'Tritium', 'Débit de dose (gamma)', 'Neutron', 'Contamination', 'Autre'],
+    'Type de balise': ['AEROSOL BG', 'AEROSOL A', 'GAZ', 'IRRADIATION GAMMA', 'IRRADIATION NEUTRON', 'IODE', 'TRITIUM', 'CONTAMINATION', 'AUTRE'],
+    'OUI / NON': ['OUI', 'NON'],
 }
 
 FEUILLES = [
@@ -39,11 +40,24 @@ FEUILLES = [
         ("Nom / repère de l'émissaire *", 28, None, 'Ex. E12. Clé avec l\'installation.'),
         ('Classement EIP / AIP', 18, 'Classement EIP / AIP', None), ('Commentaire', 40, None, None)],
      [['EXEMPLE OSIRIS', 'E12', 'EIP', '']]),
+    # Colonnes A à T dans l'ordre de la « Liste des voies de radioprotection du CEA PSAC » (feuille BDD) :
+    # les lignes de ce fichier peuvent être collées telles quelles à partir de la ligne 2.
     ('Balises', [
-        ('Installation *', 26, None, None), ('Nom / repère de la balise *', 26, None, None),
-        ('Type', 20, 'Type de balise', None), ('N° de série', 16, None, None), ('Emplacement (local)', 20, None, None),
-        ('Coefficient', 12, None, 'Nombre (virgule ou point).'), ('Classement EIP / AIP', 18, 'Classement EIP / AIP', None), ('Commentaire', 36, None, None)],
-     [['EXEMPLE OSIRIS', 'BAL-AERO-01', 'Aérosol', 'SN 12345', 'Local 102', 1.25, 'EIP', '']]),
+        ('INSTALLATION *', 18, None, "Nom exact d'une installation (feuille Installations ou déjà présente dans l'application)."),
+        ('TYPE', 20, 'Type de balise', 'Type de voie : AEROSOL BG, GAZ, IRRADIATION GAMMA…'),
+        ('NOM DE LA BALISE *', 22, None, 'Clé avec l\'installation : une balise de même nom est mise à jour.'),
+        ('Capteur', 14, None, 'Ex. CFSB, CIEP 51, CD 10.'),
+        ('RELIEE A UN TCR', 10, 'OUI / NON', None),
+        ('EIP', 8, None, 'Délai EIP éventuel (ex. <4h).'),
+        ('RCA ref (Bq/m3)', 14, None, 'Nombre.'), ('Kr (µCi/m3)', 12, None, 'Nombre.'),
+        ('Kd', 8, None, 'Nombre.'), ('Kp', 8, None, 'Nombre.'), ('Kt', 8, None, 'Nombre.'), ('Kc', 8, None, 'Nombre.'), ('C', 8, None, 'Nombre.'),
+        ('X', 10, None, 'Nombre, ou « Sans objet ».'),
+        ('S1', 12, None, 'Texte avec unité (ex. 1 LDO, 0,67 Bq/m3).'), ('S2', 12, None, 'Texte avec unité (ex. 80 LDO).'), ('S3', 12, None, None),
+        ('SEXP', 8, None, None), ('SLI', 8, None, None),
+        ('EIP/AIP', 10, 'Classement EIP / AIP', 'EIP, AIP ou Non EIP.'),
+        ('N° de série', 14, None, None), ('Emplacement (local)', 18, None, None), ('Commentaire', 30, None, None)],
+     [['EXEMPLE OSIRIS', 'AEROSOL BG', 'CAD-C', 'CFSB', 'OUI', '', 1160, 0.0313, 0.23, 1, '', 1, '', '', '1 LDO', '80 LDO', '', 0, 0, 'EIP', '', 'Local 102', ''],
+      ['EXEMPLE OSIRIS', 'GAZ', 'CHE-G', 'CD 10', 'OUI', '', 27300000, 737, 0.045, 1, '', '', 1, 1.8, '1 LDO', '80 LDO', '', 0, 0, '', '', '', '']]),
     ('Moyens de surveillance', [
         ('Installation *', 24, None, None),
         ('Élément *', 24, None, "Nom / repère de l'émissaire ou de la balise."),
@@ -86,12 +100,14 @@ lignes = [
     ("• Une cellule vide ne modifie pas la valeur déjà enregistrée dans l'application.", None),
     ("• Moyens de surveillance : une ligne par moyen (PIAFF, Barboteur C14…) et par émissaire ou balise ; « Remplir la fiche de suivi » = Oui / Non.", None),
     ("• Plusieurs installations ou groupes dans une cellule : séparer par un point-virgule (;).", None),
+    ("• Feuille Balises : colonnes A à T identiques à la « Liste des voies de radioprotection du CEA PSAC » (feuille BDD) : les lignes de ce fichier peuvent y être collées.", None),
+    ("  Le fichier PSAC peut aussi être importé directement (feuille BDD) ; l'import propose alors de créer les installations manquantes.", None),
     ("• Les noms des moyens de surveillance doivent exister dans Configuration → Types de surveillance (nom ou code).", None),
     ('', None),
     ('Feuilles', Font(bold=True, size=12)),
     ('Installations · Émissaires · Balises · Moyens de surveillance · Agents · Groupes · Listes (choix des listes déroulantes)', None),
     ('', None),
-    ('Version du modèle : 1 — SPRE Terrain 1.3', Font(italic=True, color='7F7F7F')),
+    ('Version du modèle : 2 — SPRE Terrain 1.4', Font(italic=True, color='7F7F7F')),
 ]
 for i, (t, f) in enumerate(lignes, 1):
     c = ws.cell(row=i, column=1, value=t)
@@ -120,7 +136,7 @@ for titre, cols, exemples in FEUILLES:
             dv = DataValidation(type='list', formula1=ranges[liste], allow_blank=True, showErrorMessage=True,
                                 errorTitle='Valeur non prévue', error='Choisir une valeur de la liste (feuille Listes).')
             s.add_data_validation(dv); dv.add(f'{c.column_letter}2:{c.column_letter}{N}')
-        if 'Coefficient' in h or 'Débit' in h or 'Tolérance' in h:
+        if 'Coefficient' in h or 'Débit' in h or 'Tolérance' in h or h in ('RCA ref (Bq/m3)', 'Kr (µCi/m3)', 'Kd', 'Kp', 'Kt', 'Kc', 'C'):
             dv = DataValidation(type='decimal', operator='greaterThanOrEqual', formula1='0', allow_blank=True, showErrorMessage=True, error='Nombre positif attendu.')
             s.add_data_validation(dv); dv.add(f'{c.column_letter}2:{c.column_letter}{N}')
         if h == 'Mise en service':
