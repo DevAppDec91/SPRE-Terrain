@@ -153,6 +153,17 @@ const errors = [];
   await win.click('.modal .btn.pri'); await win.waitForTimeout(3000);
   await win.evaluate(() => App.go('installation', { id: Ref.inst.find(i => i.nom === 'INB 50').id, tab: 'bal' })); await win.waitForTimeout(800); await shot('24e_balises_inb50');
   await win.click('#view tbody tr:nth-child(1)'); await win.waitForSelector('.modal [data-k=kd]'); await shot('24f_balise_fiche'); await win.click('.modal [data-x]');
+  // mise à jour depuis un dossier réseau
+  if (process.env.MAJ_ZIP) {
+    const MAJD = path.join(DATA, 'maj_partage'); fs.mkdirSync(MAJD); fs.copyFileSync(process.env.MAJ_ZIP, path.join(MAJD, 'SPRE_Terrain-9.9.9-mise-a-jour.zip'));
+    await win.evaluate(() => App.go('config', { tab: 'maj' })); await win.waitForSelector('#mj-chk');
+    await win.click('#mj-src [data-v=dossier]'); await win.fill('#mj-dir', MAJD); await win.click('#mj-chk');
+    await win.waitForSelector('#mj-dl'); await shot('24g_maj_dispo'); await win.click('#mj-dl');
+    await win.waitForSelector('#mj-go', { timeout: 60000 }); await shot('24h_maj_prete');
+    console.log('mise à jour :', await win.$eval('#mj-res', e => e.innerText.replace(/\s+/g, ' ').slice(0, 220)));
+    await win.click('#mj-go'); await win.click('.modal .btn.pri'); await win.waitForSelector('.modal >> text=Installation impossible'); 
+    console.log('installation (hors Windows) :', await win.$eval('.modal .mb', e => e.innerText.trim())); await win.click('.modal .btn.pri');
+  }
   await win.click('#st-wifi'); await win.waitForTimeout(500); await shot('24_wifi');
   const st = await win.evaluate(() => api.status());
   console.log('état base :', JSON.stringify(st.db));

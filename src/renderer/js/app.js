@@ -25,6 +25,8 @@ const App = {
     $('#op-sel').onchange = async e => { this.config = await api.setConfig({ operateur: e.target.value }); UI.toast('Opérateur : ' + (this.operatorName() || 'aucun')); };
     api.on('status', p => { Object.assign(this.status, p); this.paintStatus(); if (this.cur && this.routes[this.cur.name].onStatus) this.routes[this.cur.name].onStatus(this.status); });
     api.on('data-changed', () => this.onDataChanged());
+    api.on('maj-progress', p => { if (this._majProgress) this._majProgress(p); });
+    api.on('maj-dispo', r => { this.majDispo = r.dispo.version; UI.toast(`Mise à jour ${r.dispo.version} disponible : Configuration → Mise à jour.`, '', 8000); if (this.cur && this.cur.name === 'home') this.render(); });
     this.paintStatus();
     this.go('home');
   },

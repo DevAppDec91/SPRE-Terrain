@@ -4,7 +4,7 @@ App.route('config', {
   title: 'Configuration', live: false,
   async render(v, p) {
     const tab = p.tab || 'inst';
-    const tabs = [['inst', 'Installations & émissaires'], ['types', 'Types de surveillance'], ['base', 'Base de données'], ['wifi', 'WiFi'], ['ui', 'Interface'], ['poste', 'Poste & journal']];
+    const tabs = [['inst', 'Installations & émissaires'], ['types', 'Types de surveillance'], ['base', 'Base de données'], ['wifi', 'WiFi'], ['ui', 'Interface'], ['maj', 'Mise à jour'], ['poste', 'Poste & journal']];
     v.innerHTML = `<div class="wrap"><div class="tabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div><div id="pane"></div></div>`;
     $$('.tabs button', v).forEach(b => b.onclick = () => { App.setParams({ tab: b.dataset.t }); App.render(); });
     const pane = $('#pane', v);
@@ -19,7 +19,7 @@ App.route('config', {
       return App.routes.installations.render($('#cfg-sub', pane), {});
     }
     if (tab === 'types') { pane.innerHTML = '<div id="cfg-sub"></div>'; return App.routes.types.render($('#cfg-sub', pane), {}); }
-    ({ base: cfgBase, wifi: cfgWifi, ui: cfgUi, poste: cfgPoste })[tab](pane, cfg);
+    ({ base: cfgBase, wifi: cfgWifi, ui: cfgUi, maj: cfgMaj, poste: cfgPoste })[tab](pane, cfg);
   },
   onStatus() { const f = App._cfgPaint; if (f) f(); }
 });
@@ -148,4 +148,61 @@ function importPlan(x, r) {
       for (const t of ['installations', 'groupes', 'emissaires', 'balises', 'agents']) if (byT[t]) await api.saveMany(t, byT[t]);
       await Ref.load(); App.fillOperators(); UI.toast('Configuration importée.', 'ok'); App.render();
     } }] : [])] });
+}
+
+/* ---------- Mise à jour de l'application ---------- */
+const mo = n => n ? (n / 1048576).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' Mo' : '—';
+async function cfgMaj(pane, cfg) {
+  const e = await api.majEtat();
+  pane.innerHTML = `
+    <div class="card"><h3>Version installée</h3><div class="kv">
+      <span>SPRE Terrain</span><span>${esc(e.actuelle)}</span><span>Moteur Electron</span><span>${esc(e.electron)}</span>
+      <span>Dossier du programme</span><span>${esc(e.dossierProgramme)}</span>
+      <span>Installation automatique</span><span>${e.installable ? (e.ecriture ? '<span class="badge b-ok">possible</span>' : '<span class="badge b-bad">dossier du programme en lecture seule</span>') : '<span class="badge b-mut">uniquement dans l\'application Windows</span>'}</span>
+      <span>Version précédente conservée</span><span>${e.precedente ? esc(e.precedente) : '—'}</span></div></div>
+    <div class="card"><h3>Où chercher les mises à jour</h3><div class="form">
+      <div class="fld"><label>Source</label><div class="seg" id="mj-src"><button data-v="github" class="${cfg.majSource !== 'dossier' ? 'on' : ''}">GitHub (Internet)</button><button data-v="dossier" class="${cfg.majSource === 'dossier' ? 'on' : ''}">Dossier réseau</button></div></div>
+      <div class="fld wide" id="mj-dir-f"><label for="mj-dir">Dossier contenant les fichiers SPRE_Terrain-x.y.z-mise-a-jour.zip (et .sha256)</label><div class="inrow"><input id="mj-dir" type="text" value="${esc(cfg.majDossier || '')}" placeholder="\\\\serveur\\partage\\SPRE\\mises_a_jour"><button class="btn" id="mj-dir-b">Parcourir…</button></div></div>
+      <div class="fld"><span class="lbl">&nbsp;</span><label class="chk"><input type="checkbox" id="mj-auto" ${cfg.majAuto !== false ? 'checked' : ''}> Rechercher automatiquement au démarrage</label></div></div>
+      <div class="bar" style="margin-top:12px"><span class="muted small">GitHub : releases « SPRE Terrain » du dépôt decmike91/suivi-tache. Dossier réseau : utile si les tablettes n'ont pas accès à Internet.</span><span class="sp"></span><button class="btn" id="mj-save">Enregistrer</button></div></div>
+    <div class="card"><h3>Rechercher et installer</h3>
+      <div class="bar"><button class="btn pri" id="mj-chk">Rechercher une mise à jour</button><button class="btn" id="mj-file">Installer depuis un fichier zip…</button><span class="sp"></span>${e.precedente ? `<button class="btn danger" id="mj-back">Revenir à la version ${esc(e.precedente)}</button>` : ''}</div>
+      <div id="mj-res"></div></div>`;
+  const src = () => $('#mj-src .on', pane).dataset.v;
+  const showDir = () => { $('#mj-dir-f', pane).style.display = src() === 'dossier' ? '' : 'none'; };
+  $$('#mj-src button', pane).forEach(b => b.onclick = () => { $$('#mj-src button', pane).forEach(x => x.classList.toggle('on', x === b)); showDir(); });
+  showDir();
+  $('#mj-dir-b', pane).onclick = async () => { const d = await api.openDir({ title: 'Dossier des mises à jour' }); if (d) $('#mj-dir', pane).value = d; };
+  const save = async () => { App.config = await api.setConfig({ majSource: src(), majDossier: $('#mj-dir', pane).value.trim(), majAuto: $('#mj-auto', pane).checked }); };
+  $('#mj-save', pane).onclick = async () => { await save(); UI.toast('Réglages de mise à jour enregistrés.', 'ok'); };
+  const res = $('#mj-res', pane);
+  const pret = (r) => {
+    res.innerHTML = `<ul class="alerts"><li class="ok">Version ${esc(r.version)} téléchargée et contrôlée${r.sha ? ' (empreinte SHA-256 vérifiée)' : ''}${r.plusRecente ? '' : ' — attention : elle n\'est pas plus récente que la version installée'}.</li></ul>
+      <div class="bar"><span class="muted">L'application va se fermer, remplacer son code (app.asar ; le programme .exe et vos données ne changent pas) puis redémarrer. Les modifications en attente sont d'abord envoyées sur la base réseau.</span><span class="sp"></span><button class="btn pri" id="mj-go">Installer et redémarrer</button></div>`;
+    $('#mj-go', res).onclick = async () => {
+      if (!await UI.confirm(`Installer la version ${esc(r.version)} et redémarrer SPRE Terrain ?`, { ok: 'Installer et redémarrer' })) return;
+      const x = await api.majInstaller(); if (!x.ok) UI.info('Installation impossible', `<p>${esc(x.msg)}</p>`); else res.innerHTML = '<ul class="alerts"><li>Installation en cours : l\'application redémarre…</li></ul>';
+    };
+  };
+  const telecharger = async (info) => {
+    res.innerHTML = `<div class="subcard"><b>Téléchargement de la version ${esc(info.version)}…</b><div style="height:14px;background:var(--line);border-radius:8px;margin-top:10px;overflow:hidden"><div id="mj-bar" style="height:100%;width:0;background:var(--accent)"></div></div><div class="small muted" id="mj-txt"></div></div>`;
+    try { pret(await api.majTelecharger(info)); } catch (err) { res.innerHTML = `<ul class="alerts"><li class="bad">Échec : ${esc(String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))}</li></ul>`; }
+  };
+  App._majProgress = p => { const b = $('#mj-bar', pane); if (!b) return; const pc = p.t ? Math.round(100 * p.d / p.t) : 0; b.style.width = pc + '%'; $('#mj-txt', pane).textContent = `${mo(p.d)} / ${mo(p.t)}`; };
+  $('#mj-chk', pane).onclick = async () => {
+    await save();
+    res.innerHTML = '<div class="muted">Recherche…</div>';
+    const r = await api.majCheck();
+    if (r.erreur) { res.innerHTML = `<ul class="alerts"><li class="bad">Recherche impossible (${r.source === 'dossier' ? 'dossier réseau' : 'GitHub'}) : ${esc(r.erreur)}</li></ul>`; return; }
+    if (!r.dispo) { res.innerHTML = '<ul class="alerts"><li>Aucun fichier de mise à jour trouvé.</li></ul>'; return; }
+    if (!r.nouvelle) { res.innerHTML = `<ul class="alerts"><li class="ok">SPRE Terrain est à jour (version ${esc(r.actuelle)} ; dernière publiée : ${esc(r.dispo.version)}).</li></ul>`; return; }
+    res.innerHTML = `<div class="subcard"><b style="font-size:17px">Version ${esc(r.dispo.version)} disponible</b> <span class="muted">(installée : ${esc(r.actuelle)}) · ${esc(r.dispo.nom)} · ${mo(r.dispo.taille)}${r.dispo.date ? ' · ' + UI.dateTime(r.dispo.date) : ''}</span>
+      ${r.dispo.notes ? `<div class="small" style="white-space:pre-wrap;max-height:180px;overflow:auto;margin-top:8px">${esc(r.dispo.notes.replace(/[*#`]/g, '').trim())}</div>` : ''}
+      <div class="bar" style="margin:10px 0 0"><span class="sp"></span><button class="btn pri" id="mj-dl">Télécharger et vérifier</button></div></div>`;
+    $('#mj-dl', res).onclick = () => telecharger(r.dispo);
+  };
+  $('#mj-file', pane).onclick = async () => { try { const r = await api.majFichier(); if (r) pret(r); } catch (err) { res.innerHTML = `<ul class="alerts"><li class="bad">${esc(String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))}</li></ul>`; } };
+  const back = $('#mj-back', pane);
+  if (back) back.onclick = async () => { if (!await UI.confirm(`Revenir à la version ${esc(e.precedente)} et redémarrer ?`, { ok: 'Revenir et redémarrer', danger: true })) return; const x = await api.majRetour(); if (!x.ok) UI.info('Retour impossible', `<p>${esc(x.msg)}</p>`); };
+  App._cfgPaint = null;
 }

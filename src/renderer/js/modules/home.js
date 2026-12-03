@@ -37,6 +37,7 @@ App.route('home', {
       <h2 class="sec">Système</h2>
       <div class="tiles">
         ${T('config', '⚙️', 'Configuration', 'Installations, émissaires, balises, surveillances, base réseau, WiFi, clavier', '--c6', '')}
+        ${T('config', '⬆️', 'Mise à jour', App.majDispo ? 'Version ' + App.majDispo + ' disponible : installer' : 'Version installée : ' + App.version, App.majDispo ? '--c1' : '--c6', App.majDispo ? 'Nouvelle version' : '', { tab: 'maj' })}
         ${T('config', '🔄', 'Synchronisation', d.lastSync ? 'Dernière : ' + UI.dateTime(d.lastSync) : 'Jamais synchronisée', '--c6', d.mode === 'reseau' ? 'Réseau' : 'Local', { tab: 'base' })}
       </div></div>`;
     v.onclick = e => {

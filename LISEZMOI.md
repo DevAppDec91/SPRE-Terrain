@@ -1,4 +1,4 @@
-# SPRE Terrain 1.4.0
+# SPRE Terrain 1.5.0
 
 Application Electron portable pour tablette tactile Windows : suivi des émissaires, requalification des barboteurs, zonage RP, stratégie de mesure / MIARO, outils de radioprotection.
 
@@ -14,6 +14,21 @@ SPRE Terrain est compilé et publié comme Mes Tâches : par GitHub Actions sur 
 6. Dans **Configuration → WiFi**, le réseau cible est `einstein`. Son profil doit exister dans Windows : on le crée une fois en se connectant à la main.
 
 **Si un antivirus bloque quand même le programme** (Norton « Unproven », SmartScreen) : excluez le dossier **avant** d'y enregistrer et décompresser le zip (Norton → Paramètres → Antivirus → Analyses et risques → Exclusions / Faibles risques → « Éléments à exclure de la détection Auto-Protect, … SONAR et Download Intelligence » → Ajouter des dossiers). Si le fichier est déjà en quarantaine : Sécurité → Historique → Quarantaine → *Restaurer et exclure ce fichier*. SmartScreen : *Informations complémentaires* → *Exécuter quand même*.
+
+## Mise à jour depuis l'application (à partir de la 1.5.0)
+
+Configuration → **Mise à jour** (ou la tuile « Mise à jour » de l'accueil) :
+
+1. **Source** : *GitHub* (releases « SPRE Terrain » du dépôt, accès Internet nécessaire) ou *Dossier réseau* contenant les fichiers `SPRE_Terrain-x.y.z-mise-a-jour.zip` (et leurs `.sha256`), pour les tablettes sans Internet.
+2. **Rechercher une mise à jour** : la version la plus récente est proposée avec ses notes. La recherche est aussi faite automatiquement 20 s après le démarrage puis toutes les 6 h (désactivable) ; une notification et la tuile de l'accueil signalent une nouvelle version.
+3. **Télécharger et vérifier** : le zip est téléchargé (ou copié depuis le dossier), son empreinte SHA-256 est comparée à celle publiée, puis `app.asar` est extrait et contrôlé (application SPRE Terrain, numéro de version, même moteur Electron).
+4. **Installer et redémarrer** : l'application se ferme (les modifications en attente sont d'abord envoyées sur la base réseau), un petit script remplace `resources\app.asar` en gardant l'ancien sous `app.asar.bak`, puis relance `SPRE_Terrain.exe`. Le programme `.exe` et le dossier `SPRE_Terrain_donnees` ne sont jamais modifiés : pas de nouvelle alerte de l'antivirus.
+
+Autres possibilités : **Installer depuis un fichier zip…** (zip de mise à jour ou zip complet copié sur la tablette) et **Revenir à la version précédente** (restaure `app.asar.bak`).
+
+Conditions : le dossier du programme doit être modifiable par l'utilisateur (cas de `C:\Outils\SPRE_Terrain`) ; si une version change le moteur Electron, la mise à jour est refusée avec un message et il faut installer le zip complet.
+
+Les tablettes en version 1.4.0 ou antérieure n'ont pas encore cette fonction : installer une fois la 1.5.0 à la main (ci-dessous), les mises à jour suivantes se feront depuis l'application.
 
 ## Mettre à jour (sans remplacer le programme)
 

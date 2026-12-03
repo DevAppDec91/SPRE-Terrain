@@ -12,6 +12,6 @@ contextBridge.exposeInMainWorld('api', {
   listFiles: inv('file:list'), openPath: inv('shell:open'),
   savePdf: inv('pdf:save'), print: inv('print'),
   exportDb: inv('db:exportCopy'), importDb: inv('db:importMerge'), setLogo: inv('logo:set'),
-  quit: inv('app:quit'), saveModele: inv('modele:save'), createShortcut: inv('app:shortcut'), openDataDir: inv('app:openDataDir'),
-  on: (ch, fn) => { const ok = ['status', 'data-changed', 'log']; if (!ok.includes(ch)) return; ipcRenderer.on(ch, (e, p) => fn(p)); }
+  quit: inv('app:quit'), majEtat: inv('maj:etat'), majCheck: inv('maj:check'), majTelecharger: inv('maj:telecharger'), majFichier: inv('maj:fichier'), majInstaller: inv('maj:installer'), majRetour: inv('maj:retour'), saveModele: inv('modele:save'), createShortcut: inv('app:shortcut'), openDataDir: inv('app:openDataDir'),
+  on: (ch, fn) => { const ok = ['status', 'data-changed', 'log', 'maj-progress', 'maj-dispo']; if (!ok.includes(ch)) return; ipcRenderer.on(ch, (e, p) => fn(p)); }
 });

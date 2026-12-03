@@ -7,6 +7,7 @@ const { pathToFileURL } = require('url');
 const { Store, uuid } = require('./db');
 const { Wifi } = require('./wifi');
 const seed = require('./seed');
+const maj = require('./updater');
 
 const ROOT = path.join(__dirname, '..');           // src/
 const UI = path.join(ROOT, 'renderer');
@@ -40,6 +41,9 @@ const DEFAULT_CONFIG = {
   fullscreen: true,
   zoom: 1,
   operateur: '',                 // agent connecté (id)
+  majSource: 'github',           // mise à jour : 'github' ou 'dossier'
+  majDossier: '',                // dossier (réseau) contenant les zips de mise à jour
+  majAuto: true,                 // recherche automatique au démarrage
   pdfDir: ''
 };
 let CONFIG = Object.assign({}, DEFAULT_CONFIG);
@@ -293,6 +297,76 @@ h('app:shortcut', () => {
 });
 h('app:openDataDir', () => shell.openPath(DATA_DIR));
 
+/* ---------- Mise à jour de l'application ---------- */
+const MAJ_DIR = path.join(DATA_DIR, 'maj');
+const ELECTRON_V = process.versions.electron;
+let majPrete = null;          // { version, file } : app.asar extrait et contrôlé, prêt à installer
+function majInfoBase() {
+  const res = process.resourcesPath, bak = path.join(res, 'app.asar.bak');
+  let bakVersion = null;
+  try { if (fs.existsSync(bak)) bakVersion = maj.asarPackage(fs.readFileSync(bak)).version; } catch (e) {}
+  return { actuelle: app.getVersion(), electron: ELECTRON_V, installable: app.isPackaged && process.platform === 'win32',
+    ecriture: app.isPackaged ? maj.canWrite(res) : false, dossierProgramme: path.dirname(process.execPath), precedente: bakVersion, prete: majPrete ? majPrete.version : null };
+}
+async function majCheck() {
+  const base = majInfoBase();
+  try {
+    let dispo = null;
+    if (CONFIG.majSource === 'dossier') {
+      if (!CONFIG.majDossier) throw new Error('aucun dossier de mise à jour configuré');
+      dispo = await Promise.race([maj.checkDir(CONFIG.majDossier), new Promise((_, r) => setTimeout(() => r(new Error('dossier inaccessible')), 8000))]);
+    } else dispo = await maj.checkGithub(net.fetch);
+    return Object.assign(base, { dispo, nouvelle: !!dispo && maj.cmpVer(dispo.version, base.actuelle) > 0, source: CONFIG.majSource });
+  } catch (e) { return Object.assign(base, { erreur: e.message, source: CONFIG.majSource }); }
+}
+h('maj:etat', () => majInfoBase());
+h('maj:check', () => majCheck());
+h('maj:telecharger', async (info) => {
+  await fs.promises.mkdir(MAJ_DIR, { recursive: true });
+  const zip = path.join(MAJ_DIR, info.nom);
+  if (info.source === 'github') await maj.fetchTo(net.fetch, info.url, zip, (d, t) => send('maj-progress', { d, t }));
+  else { send('maj-progress', { d: 0, t: info.taille }); await fs.promises.copyFile(info.chemin, zip); send('maj-progress', { d: info.taille, t: info.taille }); }
+  const sha = await maj.shaOf(net.fetch, info);
+  const r = await maj.prepare(zip, { current: app.getVersion(), electron: ELECTRON_V, expectedSha: sha, outDir: MAJ_DIR });
+  fs.promises.unlink(zip).catch(() => {});
+  majPrete = r; log(`Mise à jour ${r.version} téléchargée et contrôlée${sha ? ' (SHA-256 vérifié)' : ''}.`);
+  return Object.assign({ sha: !!sha }, r);
+});
+h('maj:fichier', async () => {
+  const d = await dialog.showOpenDialog(win, { title: 'Zip de mise à jour SPRE Terrain', properties: ['openFile'], filters: [{ name: 'Zip', extensions: ['zip'] }] });
+  if (d.canceled) return null;
+  const f = d.filePaths[0];
+  let sha = null; try { const t = fs.readFileSync(f + '.sha256', 'utf8'); const m = /([0-9a-f]{64})/i.exec(t); sha = m ? m[1] : null; } catch (e) {}
+  const r = await maj.prepare(f, { current: app.getVersion(), electron: ELECTRON_V, expectedSha: sha, outDir: MAJ_DIR });
+  majPrete = r; log(`Mise à jour ${r.version} préparée depuis ${f}.`);
+  return Object.assign({ sha: !!sha }, r);
+});
+function lancerScript(opts) {
+  const base = majInfoBase();
+  if (!base.installable) return { ok: false, msg: "Installation possible uniquement depuis l'application Windows (SPRE_Terrain.exe)." };
+  if (!base.ecriture) return { ok: false, msg: `Le dossier du programme (${base.dossierProgramme}) n'est pas modifiable par cet utilisateur : copier app.asar à la main ou demander les droits.` };
+  const script = path.join(app.getPath('temp'), 'spre_terrain_maj_' + Date.now() + '.cmd');
+  fs.writeFileSync(script, maj.installScript(Object.assign({ pid: process.pid, exe: process.execPath, resources: process.resourcesPath }, opts)));
+  require('child_process').spawn('cmd.exe', ['/d', '/c', script], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  setTimeout(() => app.quit(), 300);
+  return { ok: true };
+}
+h('maj:installer', () => {
+  if (!majPrete || !fs.existsSync(majPrete.file)) return { ok: false, msg: "Aucune mise à jour prête : la télécharger d'abord." };
+  log(`Installation de la version ${majPrete.version} (redémarrage).`);
+  return lancerScript({ newAsar: majPrete.file });
+});
+h('maj:retour', () => {
+  if (!fs.existsSync(path.join(process.resourcesPath, 'app.asar.bak'))) return { ok: false, msg: 'Aucune version précédente conservée.' };
+  log('Retour à la version précédente (redémarrage).');
+  return lancerScript({ restore: true });
+});
+async function majAuto() {
+  if (!CONFIG.majAuto) return;
+  const r = await majCheck();
+  if (r.nouvelle) { log(`Mise à jour disponible : version ${r.dispo.version}.`); send('maj-dispo', r); }
+}
+
 const { readExcel } = require('./excel');
 
 /* ---------- Démarrage ---------- */
@@ -311,6 +385,7 @@ app.whenReady().then(async () => {
   wifi.start(15000);
   store.check();
   startLoops();
+  setTimeout(majAuto, 20000); setInterval(majAuto, 6 * 3600 * 1000);
 });
 
 let quitting = false;

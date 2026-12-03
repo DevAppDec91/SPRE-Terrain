@@ -1,7 +1,7 @@
 {
   "name": "spre-terrain",
   "productName": "SPRE Terrain",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Application tablette SPRE : suivi émissaires, requalification barboteurs, zonage, stratégie de mesure, outils radioprotection",
   "main": "src/main/main.js",
   "author": {
@@ -11,7 +11,7 @@
   "license": "UNLICENSED",
   "scripts": {
     "start": "electron .",
-    "test": "node test/test_logic.js",
+    "test": "node test/test_logic.js && node test/test_maj.js",
     "build:win": "electron-builder --win dir --x64 --publish never",
     "prepare-embeds": "node tools/prepare_embeds.js"
   },
@@ -75,5 +75,9 @@
     "type": "git",
     "url": "https://github.com/decmike91/suivi-tache.git",
     "directory": "spre-terrain"
+  },
+  "spre": {
+    "electron": "45.6.0",
+    "note": "Version du moteur Electron : une mise à jour par app.asar n'est acceptée que si elle est identique à celle installée."
   }
 }
