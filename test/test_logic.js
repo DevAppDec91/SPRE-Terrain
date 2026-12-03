@@ -142,7 +142,8 @@ if (fs.existsSync(PSAC)) {
   ok(p1.manquantes.length === 23 && !p1.ops.length, 'PSAC : 23 installations inconnues signalées, rien à enregistrer sans elles');
   const p2 = CI.plan(xp.sheets, vide, uid, { creerInstallations: true });
   const B = p2.ops.filter(o => o.table === 'balises').map(o => o.obj);
-  ok(p2.counts.installations.crees === 23 && B.length >= 375, `PSAC : 23 installations et ${B.length} balises préparées`);
+  ok(p2.counts.installations.crees === 23 && B.length === 385 && p2.counts.balises.maj === 0, `PSAC : 23 installations et ${B.length} balises préparées, aucune fusionnée à tort`);
+  ok(B.some(b => b.nom === '6---1I') && B.some(b => b.nom === '6--1I'), 'PSAC : « 6---1I » et « 6--1I » restent deux voies distinctes');
   ok(B.every(b => !b.type || CI.TYPES_BALISE.includes(b.type)), 'PSAC : types homogénéisés (« iRRADIATION GAMMA » → IRRADIATION GAMMA)');
   const che = B.find(b => b.nom === 'CHE-G' && b.rca_ref === 27300000);
   ok(che && che.kr === 737 && che.kd === 0.045 && che.c === 1 && che.x === 1.8 && che.s2 === '80 LDO' && che.tcr === 'Oui', 'PSAC : coefficients et seuils de CHE-G lus');

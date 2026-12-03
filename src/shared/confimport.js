@@ -7,6 +7,9 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   const N = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\*/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  /* clé de rapprochement des noms (installation, émissaire, balise, groupe, matricule) : casse, accents et espaces ignorés,
+     ponctuation conservée (« 6---1I » et « 6--1I » sont deux voies différentes) */
+  const NK = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
   const T = v => v === null || v === undefined ? '' : String(v).trim();
   const num = v => { if (v === null || v === undefined || v === '') return null; const x = typeof v === 'number' ? v : parseFloat(String(v).replace(/\s/g, '').replace(',', '.')); return isFinite(x) ? x : null; };
   const isEx = v => /^exemple\b/i.test(T(v));
@@ -72,29 +75,29 @@
     if (!Object.values(S).some(s => s.found)) { errors.push("Aucune feuille du modèle trouvée (Installations, Émissaires, Balises, Moyens de surveillance, Agents, Groupes)."); return { ops: [], errors, warn, counts }; }
 
     /* --- installations --- */
-    const inst = new Map(data.inst.map(i => [N(i.nom), Object.assign({}, i)]));
+    const inst = new Map(data.inst.map(i => [NK(i.nom), Object.assign({}, i)]));
     for (const r of S.installations.rows) {
       const nom = T(r.nom); if (!nom) { E('Installations', r._ligne, "nom de l'installation manquant."); continue; }
-      let cur = inst.get(N(nom)); const isNew = !cur;
-      if (!cur) { cur = { id: uuid(), nom }; inst.set(N(nom), cur); }
+      let cur = inst.get(NK(nom)); const isNew = !cur;
+      if (!cur) { cur = { id: uuid(), nom }; inst.set(NK(nom), cur); }
       const o = { id: cur.id, nom: isNew ? nom : cur.nom };
       put(o, 'inb', T(r.inb)); put(o, 'batiment', T(r.batiment)); put(o, 'rep_plans', T(r.rep_plans)); put(o, 'commentaire', T(r.commentaire));
       save('installations', o, isNew);
     }
     const manquantes = new Set();
     const instId = (nom, feuille, ligne) => {
-      let i = inst.get(N(nom));
-      if (!i && T(nom) && opts.creerInstallations) { i = { id: uuid(), nom: T(nom) }; inst.set(N(nom), i); save('installations', { id: i.id, nom: i.nom }, true); }
+      let i = inst.get(NK(nom));
+      if (!i && T(nom) && opts.creerInstallations) { i = { id: uuid(), nom: T(nom) }; inst.set(NK(nom), i); save('installations', { id: i.id, nom: i.nom }, true); }
       if (!i) { if (T(nom)) manquantes.add(T(nom)); E(feuille, ligne, `installation « ${T(nom)} » inconnue (ni dans la feuille Installations, ni dans l'application).`); }
       return i ? i.id : null;
     };
 
     /* --- groupes --- */
-    const grp = new Map(data.groupes.map(g => [N(g.nom), Object.assign({}, g)]));
+    const grp = new Map(data.groupes.map(g => [NK(g.nom), Object.assign({}, g)]));
     for (const r of S.groupes.rows) {
       const nom = T(r.nom); if (!nom) { E('Groupes', r._ligne, 'nom du groupe manquant.'); continue; }
-      let cur = grp.get(N(nom)); const isNew = !cur;
-      if (!cur) { cur = { id: uuid(), nom }; grp.set(N(nom), cur); }
+      let cur = grp.get(NK(nom)); const isNew = !cur;
+      if (!cur) { cur = { id: uuid(), nom }; grp.set(NK(nom), cur); }
       const o = { id: cur.id, nom: isNew ? nom : cur.nom }; put(o, 'commentaire', T(r.commentaire));
       if (T(r.installations)) o.installations = list(r.installations).map(n => instId(n, 'Groupes', r._ligne)).filter(Boolean);
       save('groupes', o, isNew);
@@ -102,14 +105,14 @@
 
     /* --- émissaires et balises --- */
     const elems = { emissaire: new Map(), balise: new Map() };
-    data.emis.forEach(e => elems.emissaire.set(e.installation_id + '|' + N(e.nom), Object.assign({}, e, { surveillances: (e.surveillances || []).map(s => Object.assign({}, s)) })));
-    data.balises.forEach(b => elems.balise.set(b.installation_id + '|' + N(b.nom), Object.assign({}, b, { surveillances: (b.surveillances || []).map(s => Object.assign({}, s)) })));
+    data.emis.forEach(e => elems.emissaire.set(e.installation_id + '|' + NK(e.nom), Object.assign({}, e, { surveillances: (e.surveillances || []).map(s => Object.assign({}, s)) })));
+    data.balises.forEach(b => elems.balise.set(b.installation_id + '|' + NK(b.nom), Object.assign({}, b, { surveillances: (b.surveillances || []).map(s => Object.assign({}, s)) })));
     for (const [key, kind, table, feuille] of [['emissaires', 'emissaire', 'emissaires', 'Émissaires'], ['balises', 'balise', 'balises', 'Balises']]) {
       for (const r of S[key].rows) {
         const nom = T(r.nom); const iid = instId(r.inst, feuille, r._ligne);
         if (!nom) { E(feuille, r._ligne, 'nom / repère manquant.'); continue; }
         if (!iid) continue;
-        const k = iid + '|' + N(nom); let cur = elems[kind].get(k); const isNew = !cur;
+        const k = iid + '|' + NK(nom); let cur = elems[kind].get(k); const isNew = !cur;
         if (!cur) { cur = { id: uuid(), nom, installation_id: iid, surveillances: [] }; elems[kind].set(k, cur); }
         const o = { id: cur.id, nom: isNew ? nom : cur.nom, installation_id: iid };
         const cl = classement(r.classement); if (cl === null) E(feuille, r._ligne, `classement « ${T(r.classement)} » non reconnu (EIP, AIP ou Non EIP).`); else put(o, 'classement', cl);
@@ -133,7 +136,7 @@
       const F = 'Moyens de surveillance', kind = kindOf(r.kind);
       const iid = instId(r.inst, F, r._ligne); if (!iid) continue;
       if (!kind) { E(F, r._ligne, `type d'élément « ${T(r.kind)} » : Émissaire ou Balise attendu.`); continue; }
-      const el = elems[kind].get(iid + '|' + N(r.element));
+      const el = elems[kind].get(iid + '|' + NK(r.element));
       if (!el) { E(F, r._ligne, `${kind === 'balise' ? 'balise' : 'émissaire'} « ${T(r.element)} » inconnu(e) pour l'installation « ${T(r.inst)} ».`); continue; }
       const t = typeOf(r.moyen); if (!t) { E(F, r._ligne, `moyen de surveillance « ${T(r.moyen)} » inconnu (voir Configuration → Types de surveillance).`); continue; }
       let s = el.surveillances.find(x => x.type_id === t.id); const isNew = !s;
@@ -150,17 +153,17 @@
     }
 
     /* --- agents --- */
-    const ag = new Map(data.agents.map(a => [N(a.matricule), a]));
+    const ag = new Map(data.agents.map(a => [NK(a.matricule), a]));
     for (const r of S.agents.rows) {
       const mat = T(r.matricule);
       if (!mat || !T(r.nom) || !T(r.prenom)) { E('Agents', r._ligne, 'nom, prénom et matricule obligatoires.'); continue; }
-      const cur = ag.get(N(mat)); const isNew = !cur;
+      const cur = ag.get(NK(mat)); const isNew = !cur;
       const o = { id: cur ? cur.id : uuid(), nom: T(r.nom), prenom: T(r.prenom), matricule: mat };
       put(o, 'fonction', T(r.fonction));
       const a = yes(r.actif); if (a !== null) o.actif = a ? 1 : 0; else if (isNew) o.actif = 1;
       if (T(r.installations)) o.installations = list(r.installations).map(n => instId(n, 'Agents', r._ligne)).filter(Boolean);
-      if (T(r.groupes)) o.groupes = list(r.groupes).map(n => { const g = grp.get(N(n)); if (!g) E('Agents', r._ligne, `groupe « ${n} » inconnu.`); return g ? g.id : null; }).filter(Boolean);
-      if (isNew) ag.set(N(mat), o);
+      if (T(r.groupes)) o.groupes = list(r.groupes).map(n => { const g = grp.get(NK(n)); if (!g) E('Agents', r._ligne, `groupe « ${n} » inconnu.`); return g ? g.id : null; }).filter(Boolean);
+      if (isNew) ag.set(NK(mat), o);
       save('agents', o, isNew);
     }
     const order = ['installations', 'groupes', 'emissaires', 'balises', 'agents'];
