@@ -17,7 +17,9 @@ App.route('planning', {
     $('#pl-imp', v).onclick = importF12;
     if (!cur) { $('#pl-body', v).innerHTML = `<div class="empty">Aucun planning. Importe le classeur « F12-SPRE-DIR-PR-006 Calendrier … Surveillance émissaires » : seules la date et la colonne « collecte » sont lues.</div>`; return; }
     $('#pl-f', v).onchange = e => { App.setParams({ id: e.target.value }); App.render(); };
-    const d = cur.donnees || {}, C = d.collectes || [];
+    const d = cur.donnees || {};
+    // plannings importés avant la 1.1.1 : mention « SG » retirée du libellé de collecte
+    const C = (d.collectes || []).map(c => Object.assign({}, c, { collecte: String(c.collecte).replace(/\s*\+?\s*SG\b/gi, '').trim() }));
     const years = {}; C.forEach(c => { const y = c.date.slice(0, 4); years[y] = (years[y] || 0) + 1; });
     const mainY = Object.entries(years).sort((a, b) => b[1] - a[1])[0][0];
     const y = p.y && years[p.y] ? p.y : mainY;

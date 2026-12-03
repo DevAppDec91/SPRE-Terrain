@@ -151,7 +151,7 @@
   /* Calendrier F12-SPRE-DIR-PR-006 (surveillance des émissaires) : un bloc de colonnes par mois
      « date | collecte | LARP → Inst | Inst → SCRE ». Seules la date et la colonne « collecte » sont prises en compte.
      Collecte « 1.II » = date de retrait + ramassage des échantillons de la période II de janvier → période « 01II ».
-     « (9j) » = durée de la période (information) ; « SG » et les autres mentions sont conservées comme remarques. */
+     « (9j) » = durée de la période et mentions « SG » : ignorées. */
   function parseF12(rows) {
     const N = v => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
     const isDate = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v);
@@ -170,7 +170,7 @@
           const m = /^(\d{1,2})\s*\.\s*([IVX]+)(?![IVX])\s*(.*)$/i.exec(v);
           if (m && +m[1] >= 1 && +m[1] <= 12) {
             const mois = +m[1];
-            lastCollecte = { date: d.slice(0, 10), collecte: v, periode: String(mois).padStart(2, '0') + m[2].toUpperCase(), duree: null, remarque: m[3].replace(/^\+\s*/, '').trim() };
+            lastCollecte = { date: d.slice(0, 10), collecte: mois + '.' + m[2].toUpperCase(), periode: String(mois).padStart(2, '0') + m[2].toUpperCase() };   // mentions « SG » retirées
             out.collectes.push(lastCollecte);
           } else {
             const j = /^\((\d+)\s*j\)$/i.exec(v);

@@ -87,6 +87,7 @@ const f12 = Calc.parseF12(rowsF12);
 ok(f12.blocs === 2 && f12.collectes.length === 4, 'F12 : 4 collectes sur 2 mois');
 ok(f12.collectes.map(c => c.date + ':' + c.periode).join() === '2027-01-01:01I,2027-01-07:01II,2027-02-01:02I,2027-02-16:02III', 'F12 : dates et périodes');
 ok(!f12.collectes.some(c => c.periode === '12III' || c.periode === '01III'), 'F12 : colonnes LARP et SCRE ignorées');
+ok(f12.collectes[3].collecte === '2.III' && !f12.collectes.some(c => /SG/.test(c.collecte)), 'F12 : mentions SG retirées');
 const F12 = process.env.F12 || '/mnt/user-data/uploads/a463bce7-F12-SPRE-DIR-PR-006_Calendrier_2027_Surveillance__missaires_v1.xlsx';
 if (fs.existsSync(F12)) {
   const t0 = Date.now(); const x12 = readExcel(F12);
