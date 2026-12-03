@@ -28,7 +28,7 @@ App.route('home', {
       <h2 class="sec">Référentiel</h2>
       <div class="tiles">
         ${T('agents', '👥', 'Agents', 'Nom, prénom, matricule, affectations', '--c2', nb.agents)}
-        ${T('installations', '🏭', 'Installations', 'Émissaires, surveillances, plans, balises, EIP/AIP', '--c1', nb.inst)}
+        ${T('installations', '🏭', 'Installations', 'Émissaires, surveillances, plans, balises (coefficient, EIP/AIP)', '--c1', nb.inst)}
         ${T('groupes', '🧩', "Groupes d'installations", 'Regroupements pour les affectations', '--c6', nb.groupes)}
         ${T('types', '📋', 'Types de surveillance', 'PIAFF, barboteurs, aérosol, gaz, radon, irradiation…', '--c3', nb.types)}
       </div>

@@ -13,6 +13,13 @@ const App = {
     this.fillOperators();
     $('#b-home').onclick = () => this.home();
     $('#b-back').onclick = () => this.back();
+    $('#b-quit').onclick = async () => {
+      const d = this.status.db || {};
+      const msg = d.pending ? (d.reachable ? "Quitter l'application ? Les modifications en attente vont être envoyées sur la base réseau avant la fermeture."
+        : "Quitter l'application ? Des modifications ne sont pas encore envoyées sur la base réseau (réseau inaccessible) : elles restent sur cette tablette et seront envoyées au prochain lancement avec le réseau.")
+        : "Quitter l'application ?";
+      if (await UI.confirm(msg, { ok: 'Quitter', title: 'Quitter SPRE Terrain' })) api.quit();
+    };
     $('#st-wifi').onclick = () => this.go('config', { tab: 'wifi' });
     $('#st-db').onclick = () => this.go('config', { tab: 'base' });
     $('#op-sel').onchange = async e => { this.config = await api.setConfig({ operateur: e.target.value }); UI.toast('Opérateur : ' + (this.operatorName() || 'aucun')); };

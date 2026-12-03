@@ -109,7 +109,7 @@ App.route('requalif', {
       const c = collect(), all = [...F11_ITEMS, ...F11_SEQ, F11_TCR];
       const nonRemp = all.filter(([k]) => !c.donnees.checks[k]).length, non = all.filter(([k]) => c.donnees.checks[k] === 'Non').length;
       const e = Ref.emisOf(c.emissaire_id);
-      const eip = e && (e.classement === 'EIP' || (Ref.instOf(e.installation_id) || {}).classement === 'EIP');
+      const eip = e && e.classement === 'EIP';
       $('#cls-note', v).innerHTML = e ? (eip ? '<span class="badge b-bad">Matériel EIP</span> visa du contrôleur technique requis.' : '<span class="badge b-mut">Matériel non EIP</span> visa du vérificateur requis.') : '';
       let w = '';
       if (c.etat_final === 'Oui' && non) w = `<span class="badge b-warn">${non} point(s) « NON » : vérifier avant de déclarer l'appareil opérationnel</span>`;

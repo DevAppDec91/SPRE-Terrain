@@ -11,7 +11,7 @@ App.route('installations', {
       const q = UI.norm($('#q', v).value);
       const L = Ref.inst.filter(i => !q || UI.norm([i.nom, i.inb, i.batiment].join(' ')).includes(q));
       $('#lst', v).innerHTML = UI.table([
-        { l: 'Installation', f: i => `<b>${esc(i.nom)}</b>` }, { l: 'INB / ICPE', k: 'inb' }, { l: 'Bâtiment', k: 'batiment' }, { l: 'Classement', f: i => clsBadge(i.classement) },
+        { l: 'Installation', f: i => `<b>${esc(i.nom)}</b>` }, { l: 'INB / ICPE', k: 'inb' }, { l: 'Bâtiment', k: 'batiment' },
         { l: 'Émissaires', n: true, f: i => Ref.emisOfInst(i.id).length }, { l: 'Plans', f: i => i.rep_plans ? '📁' : '' }
       ], L, { click: true, empty: 'Aucune installation : utilise « ＋ Nouvelle installation ».' });
       $$('#lst tr.click', v).forEach(tr => tr.onclick = () => App.go('installation', { id: L[+tr.dataset.i].id }));
@@ -24,7 +24,6 @@ App.route('installations', {
 
 const INST_FIELDS = [
   { k: 'nom', l: "Nom de l'installation", req: true }, { k: 'inb', l: 'INB / ICPE' }, { k: 'batiment', l: 'Bâtiment(s)' },
-  { k: 'classement', l: 'Classement', t: 'select', opts: CLASSEMENTS },
   { k: 'rep_plans', l: 'Répertoire des plans', t: 'dir', wide: true, ph: '\\\\serveur\\partage\\plans\\installation', hint: 'Dossier (local ou réseau) contenant les plans : PDF, images.' },
   { k: 'commentaire', l: 'Commentaire', t: 'textarea' }
 ];

@@ -17,6 +17,8 @@ button,input,select,textarea{font:inherit;color:inherit}
 .top .ibtn{width:48px;height:48px;border:0;border-radius:12px;background:#2d3139;color:#fff;font-size:22px;cursor:pointer;display:grid;place-items:center;flex:0 0 auto}
 .top .ibtn:active{background:#444a55}
 .top .ibtn[hidden]{display:none}
+.top .ibtn.quit{background:#7f1d1d}
+.top .ibtn.quit:active{background:#b91c1c}
 .top .ttl{flex:1;min-width:0}
 .top .ttl b{display:block;font-size:19px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .top .ttl small{display:block;color:#aab0ba;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

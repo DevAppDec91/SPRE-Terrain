@@ -30,10 +30,9 @@ const errors = [];
   // installation
   await win.click('#b-home'); await win.click('[data-go=installations]'); await win.click('#b-new');
   await win.fill('[data-k=nom]', 'OSIRIS'); await win.fill('[data-k=inb]', 'INB 40'); await win.fill('[data-k=batiment]', '635F');
-  await win.selectOption('[data-k=classement]', 'EIP');
   await win.click('#b-save'); await win.waitForSelector('#b-new');
   // émissaire avec 2 surveillances
-  await win.click('#b-new'); await win.fill('.modal [data-k=nom]', 'Cheminée principale'); await win.fill('.modal [data-k=repere]', 'E1');
+  await win.click('#b-new'); await win.fill('.modal [data-k=nom]', 'Cheminée principale'); await win.fill('.modal [data-k=repere]', 'E1'); await win.selectOption('.modal [data-k=classement]', 'EIP');
   await win.click('.modal #sv-chips >> text=PIAFF'); await win.click('.modal #sv-chips >> text=Barboteur C14');
   await win.fill('.modal [data-surv=ts-piaff] [data-k=appareil]', 'PIAFF-0042');
   await win.fill('.modal [data-surv=ts-barb-c14] [data-k=appareil]', 'HAG-7000-118');
@@ -113,6 +112,8 @@ const errors = [];
   await win.click('.frame-bar button[data-t=t-nuc]'); await win.waitForTimeout(1000); await shot('22_outil_nucleides');
 
   await win.click('#b-home'); await win.waitForTimeout(400); await shot('23_accueil_final');
+  await win.click('#b-quit'); await win.waitForSelector('.modal'); await shot('25_quitter'); await win.click('.modal .btn:not(.pri)');
+  await win.click('#b-home'); await win.click('[data-go=installations]'); await win.click('#b-new'); await shot('26_nouvelle_installation'); if (await win.$('[data-k=classement]')) throw new Error('classement encore présent sur l\'installation');
   await win.click('#st-wifi'); await win.waitForTimeout(500); await shot('24_wifi');
   const st = await win.evaluate(() => api.status());
   console.log('état base :', JSON.stringify(st.db));

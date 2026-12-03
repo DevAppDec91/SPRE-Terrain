@@ -1,4 +1,4 @@
-# SPRE Terrain 1.0.2
+# SPRE Terrain 1.0.3
 
 Application Electron portable pour tablette tactile Windows : suivi des émissaires, requalification des barboteurs, zonage RP, stratégie de mesure / MIARO, outils de radioprotection.
 
@@ -17,7 +17,7 @@ SPRE Terrain est compilé et publié comme Mes Tâches : par GitHub Actions sur 
 
 ## Mettre à jour
 
-Quittez SPRE Terrain (Configuration → Poste & journal → Quitter l'application), puis remplacez le dossier `SPRE_Terrain` par celui de la nouvelle version **en gardant le dossier `SPRE_Terrain_donnees`** (ou copiez-le à côté du nouveau `SPRE_Terrain.exe`). Vos données, la configuration réseau et le raccourci sont conservés.
+Quittez SPRE Terrain (bouton ⏻ en haut à droite), puis remplacez le dossier `SPRE_Terrain` par celui de la nouvelle version **en gardant le dossier `SPRE_Terrain_donnees`** (ou copiez-le à côté du nouveau `SPRE_Terrain.exe`). Vos données, la configuration réseau et le raccourci sont conservés.
 
 ## Publier une nouvelle version
 
@@ -48,7 +48,7 @@ Toutes les 15 s, l'application lit l'état WiFi avec `netsh wlan show interfaces
 | Stratégie de mesure / MIARO | Page Stratégie de mesure v2.5 intégrée. Ses données de référence (appareils, rendements, surfaces) sont dans la base partagée : « Importer un JSON dans la base » et « Enregistrer dans la base ». Le fichier `strategie_mesure_donnees.json` fourni sert de données initiales. L'onglet MIARO Contamination est repris de Radioprotection v1.16. |
 | Outils radioprotection | Nucléides, Décroissance, Débit de dose, Dose labo, Activité surfacique et Gamma (GammaFinder), extraits de Radioprotection v1.16 sans modification des calculs. |
 | Contrôle d'ambiance, Fiches réflexes | Modules prévus. L'import et la consultation de fichiers Excel sont déjà possibles. |
-| Référentiel | Agents (nom, prénom, matricule, fonction, affectation à plusieurs installations et/ou groupes), groupes d'installations, installations (émissaires avec plusieurs surveillances, répertoire des plans avec visionneuse, balises avec coefficient et EIP/AIP), types de surveillance (liste de choix modifiable et profil de calcul). |
+| Référentiel | Agents (nom, prénom, matricule, fonction, affectation à plusieurs installations et/ou groupes), groupes d'installations, installations (émissaires avec plusieurs surveillances, répertoire des plans avec visionneuse, balises avec coefficient et classement EIP/AIP ; l'installation elle-même n'a pas de classement), types de surveillance (liste de choix modifiable et profil de calcul). |
 
 Clavier virtuel : il s'ouvre automatiquement selon le champ (pavé numérique, calendrier, AZERTY avec accents et symboles), y compris dans les pages intégrées. On peut le désactiver dans Configuration → Interface.
 
