@@ -147,9 +147,10 @@ const UI = {
 
 /* ----- Cache du référentiel (installations, émissaires, types, agents, groupes) ----- */
 const Ref = {
-  inst: [], emis: [], types: [], agents: [], groupes: [],
+  inst: [], emis: [], balises: [], types: [], agents: [], groupes: [],
   async load() {
-    const [inst, emis, types, agents, groupes] = await Promise.all(['installations', 'emissaires', 'types_surveillance', 'agents', 'groupes'].map(t => api.list(t)));
+    const [inst, emis, types, agents, groupes, balises] = await Promise.all(['installations', 'emissaires', 'types_surveillance', 'agents', 'groupes', 'balises'].map(t => api.list(t)));
+    this.balises = balises.sort((a, b) => String(a.nom || '').localeCompare(String(b.nom || ''), 'fr'));
     const byNom = (a, b) => String(a.nom || '').localeCompare(String(b.nom || ''), 'fr');
     this.inst = inst.sort(byNom); this.emis = emis.sort(byNom); this.agents = agents.sort(byNom); this.groupes = groupes.sort(byNom);
     this.types = types.sort((a, b) => (+a.ordre || 99) - (+b.ordre || 99) || byNom(a, b));
@@ -159,5 +160,18 @@ const Ref = {
   typeOf(id) { return this.types.find(x => x.id === id); },
   agentOf(id) { return this.agents.find(x => x.id === id); },
   agentNom(a) { return a ? `${(a.nom || '').toUpperCase()} ${a.prenom || ''}`.trim() : ''; },
-  emisOfInst(id) { return this.emis.filter(e => e.installation_id === id); }
+  emisOfInst(id) { return this.emis.filter(e => e.installation_id === id); },
+  /* « Fiche de suivi » cochée : par défaut oui pour un émissaire, non pour une balise */
+  enSuivi(o, kind) { return o.suivi === null || o.suivi === undefined || o.suivi === '' ? kind === 'emissaire' : !!+o.suivi || o.suivi === true; },
+  /* émissaires et balises (cibles d'une fiche de suivi) */
+  cibles(instId, onlySuivi = true) {
+    const E = this.emis.filter(e => !instId || e.installation_id === instId).map(e => Object.assign({ kind: 'emissaire' }, e));
+    const B = this.balises.filter(b => !instId || b.installation_id === instId).map(b => Object.assign({ kind: 'balise' }, b));
+    return E.concat(B).filter(c => !onlySuivi || this.enSuivi(c, c.kind));
+  },
+  cibleOf(id) {
+    const e = this.emisOf(id); if (e) return Object.assign({ kind: 'emissaire' }, e);
+    const b = this.balises.find(x => x.id === id); return b ? Object.assign({ kind: 'balise' }, b) : null;
+  },
+  tableOf(c) { return c && c.kind === 'balise' ? 'balises' : 'emissaires'; }
 };

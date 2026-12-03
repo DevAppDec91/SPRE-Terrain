@@ -72,6 +72,30 @@ if (fs.existsSync(f7)) {
   ok(pB.rows[0].biberons.length === 4 && pB.rows[0].biberons[0] === 150, 'biberons lus');
 }
 
+/* ---- Calendrier F12 : date + colonne collecte ---- */
+const rowsF12 = [
+  [null, null, null, null, null, null, null, null],
+  ['date', 'collecte', 'LARP  --> Inst', 'Inst ® SCRE', 'date', 'collecte', 'LARP  --> Inst', 'Inst ® SCRE'],
+  ['2027-01-01', '1.I', null, null, '2027-02-01', '2.I', '1.III', null],
+  ['2027-01-02', null, '12.III', 'SCRE', '2027-02-02', 'SG', null, null],
+  ['2027-01-06', 'SG', null, null, '2027-02-07', '(7j)', null, null],
+  ['2027-01-07', '1.II', null, null, '2027-02-16', '2.III + SG', null, null],
+  [null, null, null, null, null, null, null, null],
+  ['Colonne collecte : 1.II = date de retrait', null, null, null, null, null, null, null]
+];
+const f12 = Calc.parseF12(rowsF12);
+ok(f12.blocs === 2 && f12.collectes.length === 4, 'F12 : 4 collectes sur 2 mois');
+ok(f12.collectes.map(c => c.date + ':' + c.periode).join() === '2027-01-01:01I,2027-01-07:01II,2027-02-01:02I,2027-02-16:02III', 'F12 : dates et périodes');
+ok(!f12.collectes.some(c => c.periode === '12III' || c.periode === '01III'), 'F12 : colonnes LARP et SCRE ignorées');
+const F12 = process.env.F12 || '/mnt/user-data/uploads/a463bce7-F12-SPRE-DIR-PR-006_Calendrier_2027_Surveillance__missaires_v1.xlsx';
+if (fs.existsSync(F12)) {
+  const t0 = Date.now(); const x12 = readExcel(F12);
+  ok(Date.now() - t0 < 5000, 'lecture du classeur F12 rapide (feuille déclarée sur 1 048 576 lignes)');
+  const r12 = Calc.parseF12(x12.sheets[0].rows), y27 = r12.collectes.filter(c => c.date.startsWith('2027'));
+  ok(y27.length === 48 && new Set(y27.map(c => c.periode)).size === 48, 'F12 2027 : 48 collectes, une par période');
+  ok(y27.find(c => c.date === '2027-04-30').periode === '05I', 'F12 : période de la collecte (05I le 30/04) et non du mois de la date');
+}
+
 /* ---- Fusion des bases locale / réseau ---- */
 (async () => {
   const { Store } = require('../src/main/db');

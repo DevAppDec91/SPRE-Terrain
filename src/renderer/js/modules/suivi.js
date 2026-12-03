@@ -4,11 +4,11 @@
 'use strict';
 
 function suiviCtx(p) {
-  const emis = Ref.emisOf(p.emis);
+  const emis = Ref.cibleOf(p.emis);
   const surv = emis ? (emis.surveillances || []).find(s => s.type_id === p.type) : null;
   const type = Ref.typeOf(p.type);
   const prof = type ? Calc.profilEffectif(type.profil, surv) : null;
-  return { emis, surv, type, prof, inst: emis ? Ref.instOf(emis.installation_id) : null };
+  return { emis, surv, type, prof, inst: emis ? Ref.instOf(emis.installation_id) : null, table: Ref.tableOf(emis), lib: emis && emis.kind === 'balise' ? 'Balise' : 'Émissaire' };
 }
 const U = prof => prof.compteur === 'horaire' ? 'h' : 'm³';
 
@@ -16,11 +16,12 @@ App.route('suivi', {
   title: 'Suivi des émissaires', sub: 'F7-SPRE-DIR-PR-006 · fiche adaptée au type de prélèvement',
   async render(v, p) {
     // sélections par défaut
-    if (p.emis && !p.inst) p.inst = (Ref.emisOf(p.emis) || {}).installation_id;
+    if (p.emis && !p.inst) p.inst = (Ref.cibleOf(p.emis) || {}).installation_id;
     if (!p.inst && Ref.inst.length === 1) p.inst = Ref.inst[0].id;
-    const emisL = p.inst ? Ref.emisOfInst(p.inst) : [];
+    const emisL = p.inst ? Ref.cibles(p.inst) : [];
+    if (p.emis && !emisL.some(e => e.id === p.emis)) p.emis = null;
     if (!p.emis && emisL.length === 1) p.emis = emisL[0].id;
-    const emis = Ref.emisOf(p.emis);
+    const emis = Ref.cibleOf(p.emis);
     const survL = emis ? (emis.surveillances || []).filter(s => Ref.typeOf(s.type_id)) : [];
     if (emis && (!p.type || !survL.some(s => s.type_id === p.type))) p.type = survL[0] ? survL[0].type_id : null;
     if (!p.annee) p.annee = new Date().getFullYear();
@@ -32,7 +33,7 @@ App.route('suivi', {
     v.innerHTML = `<div class="wrap">
       <div class="card"><div class="form">
         <div class="fld"><label>Installation</label><select id="s-inst" data-kb="none"><option value=""></option>${Ref.inst.map(i => `<option value="${i.id}" ${i.id === p.inst ? 'selected' : ''}>${esc(i.nom)}</option>`).join('')}</select></div>
-        <div class="fld"><label>Émissaire</label><select id="s-emis" data-kb="none"><option value=""></option>${emisL.map(e => `<option value="${e.id}" ${e.id === p.emis ? 'selected' : ''}>${esc(e.nom)}${e.repere ? ' (' + esc(e.repere) + ')' : ''}</option>`).join('')}</select></div>
+        <div class="fld"><label>Émissaire / balise</label><select id="s-emis" data-kb="none"><option value=""></option>${[['emissaire', 'Émissaires'], ['balise', 'Balises']].map(([k, l]) => { const L = emisL.filter(e => e.kind === k); return L.length ? `<optgroup label="${l}">${L.map(e => `<option value="${e.id}" ${e.id === p.emis ? 'selected' : ''}>${esc(e.nom)}${e.repere ? ' (' + esc(e.repere) + ')' : ''}${e.numero ? ' (' + esc(e.numero) + ')' : ''}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></div>
         <div class="fld"><label>Surveillance</label><div class="seg" id="s-type">${survL.map(s => `<button data-v="${s.type_id}" class="${s.type_id === p.type ? 'on' : ''}">${esc(Ref.typeOf(s.type_id).nom)}</button>`).join('') || '<span class="muted small" style="padding:12px">—</span>'}</div></div>
         <div class="fld"><label>Année</label><select id="s-an" data-kb="none">${[...years].sort().map(y => `<option ${y === +p.annee ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
       </div></div><div id="s-body"></div></div>`;
@@ -43,8 +44,8 @@ App.route('suivi', {
 
     const body = $('#s-body', v);
     if (!Ref.inst.length) { body.innerHTML = `<div class="empty">Aucune installation. Crée d'abord les installations et leurs émissaires (Référentiel → Installations).</div>`; return; }
-    if (!emis) { body.innerHTML = `<div class="empty">Choisis une installation puis un émissaire.</div>`; return; }
-    if (!p.type) { body.innerHTML = `<div class="empty">Aucune surveillance définie pour cet émissaire. <button class="btn" id="go-e">Définir les surveillances</button></div>`; $('#go-e', body).onclick = () => App.go('installation', { id: emis.installation_id, tab: 'emis' }); return; }
+    if (!emis) { body.innerHTML = `<div class="empty">${emisL.length ? 'Choisis une installation puis un émissaire ou une balise.' : 'Aucun émissaire ni balise avec « Remplir la fiche de suivi » coché pour cette installation (Configuration → Installations).'}</div>`; return; }
+    if (!p.type) { body.innerHTML = `<div class="empty">Aucune surveillance définie pour cet élément. <button class="btn" id="go-e">Définir les surveillances</button></div>`; $('#go-e', body).onclick = () => App.go('installation', { id: emis.installation_id, tab: emis.kind === 'balise' ? 'bal' : 'emis' }); return; }
 
     const ctx = suiviCtx(p), prof = ctx.prof;
     const res = Calc.calcSuivi(all, prof);
@@ -67,7 +68,7 @@ App.route('suivi', {
       </div></div>
       ${alerts.length ? `<ul class="alerts">${alerts.slice(0, 12).map(([c, t]) => `<li class="${c}">${t}</li>`).join('')}</ul>` : ''}
       <div class="bar"><button class="btn pri" id="b-add">＋ Prélèvement</button><button class="btn" id="b-plan">Générer le planning</button><button class="btn" id="b-imp">Importer une fiche F7 (Excel)</button><span class="sp"></span>
-        <button class="btn" id="b-xl">Export Excel</button><button class="btn" id="b-pdf">PDF</button><button class="btn" id="b-emis">Paramètres émissaire</button></div>
+        <button class="btn" id="b-xl">Export Excel</button><button class="btn" id="b-pdf">PDF</button><button class="btn" id="b-plan12">Planning F12</button><button class="btn" id="b-emis">Paramètres ${ctx.lib.toLowerCase()}</button></div>
       <div id="s-tab"></div>`;
     $('#s-tab', body).innerHTML = suiviTable(shown, prof);
     $$('#s-tab tr.click', body).forEach(tr => tr.onclick = () => editPrelevement(ctx, all, shown[+tr.dataset.i].row, p));
@@ -76,7 +77,8 @@ App.route('suivi', {
     $('#b-imp', body).onclick = () => importF7(ctx, all, p);
     $('#b-xl', body).onclick = () => exportSuivi(ctx, shown, p);
     $('#b-pdf', body).onclick = () => pdfSuivi(ctx, shown, p);
-    $('#b-emis', body).onclick = () => App.go('installation', { id: ctx.emis.installation_id, tab: 'emis' });
+    $('#b-emis', body).onclick = () => App.go('installation', { id: ctx.emis.installation_id, tab: ctx.table === 'balises' ? 'bal' : 'emis' });
+    $('#b-plan12', body).onclick = () => App.go('planning');
     const t = $('#s-tab tr.today', body), w = $('#s-tab .tbl-wrap', body); if (t && w) w.scrollTop = Math.max(0, t.offsetTop - w.clientHeight / 2);
   }
 });
@@ -131,7 +133,7 @@ function editPrelevement(ctx, all, row, p) {
       <div style="margin-top:8px">${UI.form([
         { k: 'ancien_appareil', l: 'Ancien appareil (n°)' }, { k: 'ancien_final', l: `Relevé final de l'ancien (${u})`, t: 'num' },
         { k: 'nouvel_appareil', l: 'Nouvel appareil (n°)' }, { k: 'nouveau_initial', l: `Relevé initial du nouveau (${u})`, t: 'num' },
-        { k: 'maj_appareil', l: "Enregistrer le nouvel appareil sur l'émissaire", t: 'check' }],
+        { k: 'maj_appareil', l: "Enregistrer le nouvel appareil sur l'émissaire / la balise", t: 'check' }],
         Object.assign({ ancien_appareil: ctx.surv.appareil, maj_appareil: true }, row))}</div></div>` });
     for (let i = 0; i < prof.nb_biberons; i++) F.push({ k: 'bib' + i, l: `Volume biberon ${i + 1} (ml)`, t: 'num' });
     if (prof.sequence) F.push({ k: 'sequence', l: 'Vérification séquence 07', t: 'yn' });
@@ -153,10 +155,10 @@ function editPrelevement(ctx, all, row, p) {
         const chk = $('[data-k=maj_appareil]', mm.body);
         await api.save('suivi', r);
         if (r.changement && chk && chk.checked && r.nouvel_appareil) {
-          const e = await api.get('emissaires', ctx.emis.id);
+          const e = await api.get(ctx.table, ctx.emis.id);
           const sv = (e.surveillances || []).map(s => s.type_id === ctx.type.id ? Object.assign({}, s, { appareil: r.nouvel_appareil }) : s);
-          await api.save('emissaires', { id: e.id, surveillances: sv }); await Ref.load();
-          UI.toast('Nouvel appareil enregistré sur l\'émissaire.');
+          await api.save(ctx.table, { id: e.id, surveillances: sv }); await Ref.load();
+          UI.toast('Nouvel appareil enregistré.');
         }
         UI.toast('Prélèvement enregistré.', 'ok'); App.render();
       } }]
@@ -290,7 +292,7 @@ async function importF7(ctx, all, p) {
   if (pr.vol_biberon !== undefined) prm.push(`Biberons : <b>${UI.fmt(pr.vol_biberon)} ml ± ${UI.fmt((pr.tol_biberon || 0) * 100)} %</b>`);
   UI.modal({ title: 'Import F7 · ' + sh.name, wide: true,
     body: `<div class="kv"><span>Fichier</span><span>${esc(x.name)}</span><span>Lignes trouvées</span><span>${res.rows.length} (dont ${withVal} avec relevé)</span><span>Déjà présentes (même date)</span><span>${res.rows.filter(r => exist.has(r.date)).length}</span></div>
-      ${prm.length ? `<div class="subcard">Paramètres lus dans la fiche : ${prm.join(' · ')}<label class="chk"><input type="checkbox" id="imp-par" checked> Appliquer ces paramètres à l'émissaire « ${esc(ctx.emis.nom)} » / ${esc(ctx.type.nom)}</label></div>` : ''}
+      ${prm.length ? `<div class="subcard">Paramètres lus dans la fiche : ${prm.join(' · ')}<label class="chk"><input type="checkbox" id="imp-par" checked> Appliquer ces paramètres à « ${esc(ctx.emis.nom)} » / ${esc(ctx.type.nom)}</label></div>` : ''}
       <label class="chk"><input type="checkbox" id="imp-upd" checked> Mettre à jour les lignes existantes de même date</label>`,
     buttons: [{ label: 'Annuler' }, { label: 'Importer', cls: 'pri', onClick: async mm => {
       const upd = $('#imp-upd', mm.body).checked;
@@ -307,10 +309,10 @@ async function importF7(ctx, all, p) {
       await api.saveMany('suivi', list);
       const ap = $('#imp-par', mm.body);
       if (ap && ap.checked) {
-        const e = await api.get('emissaires', ctx.emis.id);
+        const e = await api.get(ctx.table, ctx.emis.id);
         const keys = ['debit_th', 'tolerance', 'compteur', 'liquide', 'vol_biberon', 'tol_biberon'];
         const sv = (e.surveillances || []).map(s => { if (s.type_id !== ctx.type.id) return s; const n = Object.assign({}, s); keys.forEach(k => { if (pr[k] !== undefined) n[k] = pr[k]; }); return n; });
-        await api.save('emissaires', { id: e.id, surveillances: sv }); await Ref.load();
+        await api.save(ctx.table, { id: e.id, surveillances: sv }); await Ref.load();
       }
       UI.toast(list.length + ' ligne(s) importée(s).', 'ok'); App.render();
     } }] });
@@ -347,7 +349,7 @@ function exportRows(ctx, shown) {
 function exportSuivi(ctx, shown, p) {
   const { head, rows } = exportRows(ctx, shown);
   api.writeExcel(`F7_${ctx.emis.nom}_${ctx.type.code}_${p.annee}.xlsx`.replace(/[\\/:*?"<>|]/g, '_'), [{ name: ctx.type.nom, cols: head.map(h => Math.max(10, Math.min(30, h.length + 2))),
-    rows: [['Suivi émissaire F7-SPRE-DIR-PR-006'], ['Installation', ctx.inst ? ctx.inst.nom : '', 'Émissaire', ctx.emis.nom, 'Surveillance', ctx.type.nom, 'Année', p.annee],
+    rows: [['Suivi émissaire F7-SPRE-DIR-PR-006'], ['Installation', ctx.inst ? ctx.inst.nom : '', ctx.lib, ctx.emis.nom, 'Surveillance', ctx.type.nom, 'Année', p.annee],
       ['Débit théorique (m³/h)', ctx.prof.debit_th, 'Tolérance', ctx.prof.tolerance, 'Appareil', ctx.surv.appareil || ''], [], head, ...rows] }]);
 }
 async function pdfSuivi(ctx, shown, p) {

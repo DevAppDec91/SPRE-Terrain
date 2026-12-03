@@ -4,7 +4,8 @@ App.route('home', {
   title: 'SPRE Terrain',
   async render(v) {
     const nb = { inst: Ref.inst.length, emis: Ref.emis.length, agents: Ref.agents.length, types: Ref.types.length, groupes: Ref.groupes.length };
-    const [zon, req] = await Promise.all([api.list('zonage'), api.list('requalifs')]);
+    const [zon, req, plan] = await Promise.all([api.list('zonage'), api.list('requalifs'), api.list('imports', { where: { module: 'planning_f12' } })]);
+    plan.sort((a, b) => String((b.donnees || {}).date).localeCompare(String((a.donnees || {}).date)));
     const T = (route, ic, tt, st, c, bdg, params) =>
       `<button class="tile ${bdg === 'À venir' ? 'soon' : ''}" style="--tc:var(${c})" data-go="${route}" ${params ? `data-p='${esc(JSON.stringify(params))}'` : ''}>
         ${bdg !== undefined && bdg !== '' ? `<span class="bdg">${esc(bdg)}</span>` : ''}
@@ -15,6 +16,7 @@ App.route('home', {
       <h2 class="sec">Terrain</h2>
       <div class="tiles big">
         ${T('suivi', '📈', 'Suivi des émissaires', 'Relevés de prélèvement, volumes, débits, conformité (F7-SPRE-DIR-PR-006)', '--c1', nb.emis + ' émissaire(s)')}
+        ${T('planning', '🗓️', 'Planning des prélèvements', 'Calendrier F12 : dates de collecte, envoi vers les fiches de suivi', '--c3', plan.length ? (plan[0].donnees.collectes || []).length + ' collecte(s)' : '')}
         ${T('requalifs', '🧪', 'Requalification barboteurs', 'MARC 7000 (H3) / HAG 7000 (C14) · F11-SPRE-DIR-PR-006', '--c2', req.length + ' fiche(s)')}
         ${T('ambiance', '🌫️', "Contrôle d'ambiance", 'Import de fichier Excel (module prévu)', '--c6', 'À venir')}
         ${T('reflexe', '⚡', 'Fiches réflexes', 'Import des fiches (module prévu)', '--c6', 'À venir')}
@@ -34,7 +36,7 @@ App.route('home', {
       </div>
       <h2 class="sec">Système</h2>
       <div class="tiles">
-        ${T('config', '⚙️', 'Configuration', 'Base réseau, WiFi, clavier virtuel, affichage', '--c6', '')}
+        ${T('config', '⚙️', 'Configuration', 'Installations, émissaires, balises, surveillances, base réseau, WiFi, clavier', '--c6', '')}
         ${T('config', '🔄', 'Synchronisation', d.lastSync ? 'Dernière : ' + UI.dateTime(d.lastSync) : 'Jamais synchronisée', '--c6', d.mode === 'reseau' ? 'Réseau' : 'Local', { tab: 'base' })}
       </div></div>`;
     v.onclick = e => {

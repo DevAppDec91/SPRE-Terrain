@@ -33,13 +33,17 @@ const errors = [];
   await win.click('#b-save'); await win.waitForSelector('#b-new');
   // émissaire avec 2 surveillances
   await win.click('#b-new'); await win.fill('.modal [data-k=nom]', 'Cheminée principale'); await win.fill('.modal [data-k=repere]', 'E1'); await win.selectOption('.modal [data-k=classement]', 'EIP');
-  await win.click('.modal #sv-chips >> text=PIAFF'); await win.click('.modal #sv-chips >> text=Barboteur C14');
+  await win.click('.modal [data-sv-chips] >> text=PIAFF'); await win.click('.modal [data-sv-chips] >> text=Barboteur C14');
   await win.fill('.modal [data-surv=ts-piaff] [data-k=appareil]', 'PIAFF-0042');
   await win.fill('.modal [data-surv=ts-barb-c14] [data-k=appareil]', 'HAG-7000-118');
   await shot('03_emissaire');
   await win.click('.modal .btn.pri'); await win.waitForTimeout(500);
   await shot('04_emissaires');
 
+  // balise avec fiche de suivi
+  await win.click('.tabs button[data-t=bal]'); await win.click('#b-new'); await win.fill('.modal [data-k=nom]', 'BAL-AERO-01'); await win.fill('.modal [data-k=coefficient]', '1,25');
+  await win.check('.modal [data-k=suivi]'); await win.click('.modal [data-sv-chips] >> text=Aérosol'); await win.fill('.modal [data-surv=ts-aerosol] [data-k=debit_th]', '10');
+  await shot('04b_balise'); await win.click('.modal .btn.pri'); await win.waitForTimeout(500); await shot('04c_balises');
   // agent
   await win.click('#b-home'); await win.click('[data-go=agents]'); await win.click('#b-new');
   await win.fill('.modal [data-k=nom]', 'Curie'); await win.fill('.modal [data-k=prenom]', 'Marie'); await win.fill('.modal [data-k=matricule]', 'A001');
@@ -49,7 +53,7 @@ const errors = [];
   await shot('05_agents');
 
   // suivi : import F7 puis saisie avec changement d'appareil
-  await win.click('#b-home'); await win.click('[data-go=suivi]'); await win.waitForSelector('#b-imp');
+  await win.click('#b-home'); await win.click('[data-go=suivi]'); await win.waitForSelector('#s-emis'); await shot('05b_suivi_choix'); await win.selectOption('#s-emis', { label: 'Cheminée principale (E1)' }); await win.waitForSelector('#b-imp');
   await mockOpen(F7); await win.click('#b-imp');
   await win.click('.modal .tile >> text=PIAFF avec report in situ');
   await win.waitForSelector('#imp-par'); await shot('06_import_f7');
@@ -98,6 +102,12 @@ const errors = [];
   await win.click('#b-save'); await win.waitForTimeout(500);
   await win.click('#b-pdf'); await win.waitForTimeout(2500);
 
+  // planning F12
+  await win.click('#b-home'); await win.click('[data-go=planning]'); await mockOpen('/mnt/user-data/uploads/a463bce7-F12-SPRE-DIR-PR-006_Calendrier_2027_Surveillance__missaires_v1.xlsx');
+  await win.click('#pl-imp'); await win.waitForSelector('#pl-go', { timeout: 60000 }); await shot('15b_planning');
+  await win.click('#pl-go'); await win.click('.modal .btn.pri'); await win.waitForSelector('#pl-res .alerts'); await shot('15c_planning_envoi');
+  console.log('envoi planning :', await win.$eval('#pl-res', e => e.innerText.replace(/\s+/g, ' ').slice(0, 300)));
+  await win.evaluate(() => App.go('suivi', { annee: 2027 })); await win.waitForTimeout(800); await shot('15d_suivi_2027');
   // zonage
   await win.click('#b-home'); await win.click('[data-go=zonage]'); await mockOpen(ZON); await win.click('#b-imp'); await win.waitForSelector('#z-rep');
   await win.click('.modal .btn.pri'); await win.waitForTimeout(600); await shot('16_zonage');
@@ -114,6 +124,7 @@ const errors = [];
   await win.click('#b-home'); await win.waitForTimeout(400); await shot('23_accueil_final');
   await win.click('#b-quit'); await win.waitForSelector('.modal'); await shot('25_quitter'); await win.click('.modal .btn:not(.pri)');
   await win.click('#b-home'); await win.click('[data-go=installations]'); await win.click('#b-new'); await shot('26_nouvelle_installation'); if (await win.$('[data-k=classement]')) throw new Error('classement encore présent sur l\'installation');
+  await win.click('#b-home'); await win.click('.tile >> text=Configuration'); await win.waitForTimeout(600); await shot('24b_config_inst');
   await win.click('#st-wifi'); await win.waitForTimeout(500); await shot('24_wifi');
   const st = await win.evaluate(() => api.status());
   console.log('état base :', JSON.stringify(st.db));

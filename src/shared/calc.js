@@ -148,5 +148,43 @@
     ZCO: { lib: 'Zone contrôlée orange', c: '#f97316' }, ZCR: { lib: 'Zone contrôlée rouge', c: '#dc2626' }
   };
 
-  return { num, dateMs, periodeAuto, profilEffectif, calcSuivi, zoneRP, ZONES };
+  /* Calendrier F12-SPRE-DIR-PR-006 (surveillance des émissaires) : un bloc de colonnes par mois
+     « date | collecte | LARP → Inst | Inst → SCRE ». Seules la date et la colonne « collecte » sont prises en compte.
+     Collecte « 1.II » = date de retrait + ramassage des échantillons de la période II de janvier → période « 01II ».
+     « (9j) » = durée de la période (information) ; « SG » et les autres mentions sont conservées comme remarques. */
+  function parseF12(rows) {
+    const N = v => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    const isDate = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v);
+    const out = { collectes: [], remarques: [], blocs: 0 };
+    for (let r = 0; r < rows.length; r++) {
+      const R = rows[r] || [];
+      for (let c = 0; c < R.length - 1; c++) {
+        if (N(R[c]) !== 'date' || N(R[c + 1]) !== 'collecte') continue;
+        out.blocs++;
+        let lastCollecte = null;
+        for (let k = r + 1; k < rows.length; k++) {
+          const d = (rows[k] || [])[c];
+          if (!isDate(d)) { if (d === null || d === undefined || d === '') continue; else break; }
+          const v = String((rows[k] || [])[c + 1] ?? '').trim();
+          if (!v) continue;
+          const m = /^(\d{1,2})\s*\.\s*([IVX]+)(?![IVX])\s*(.*)$/i.exec(v);
+          if (m && +m[1] >= 1 && +m[1] <= 12) {
+            const mois = +m[1];
+            lastCollecte = { date: d.slice(0, 10), collecte: v, periode: String(mois).padStart(2, '0') + m[2].toUpperCase(), duree: null, remarque: m[3].replace(/^\+\s*/, '').trim() };
+            out.collectes.push(lastCollecte);
+          } else {
+            const j = /^\((\d+)\s*j\)$/i.exec(v);
+            out.remarques.push({ date: d.slice(0, 10), texte: v, duree: j ? +j[1] : null });
+          }
+        }
+      }
+    }
+    // un même jour n'apparaît qu'une fois (dernier mois de l'année précédente répété, etc.)
+    const seen = new Map(); out.collectes.forEach(x => seen.set(x.date + '|' + x.periode, x));
+    out.collectes = [...seen.values()].sort((a, b) => a.date.localeCompare(b.date));
+    out.remarques.sort((a, b) => a.date.localeCompare(b.date));
+    return out;
+  }
+
+  return { num, dateMs, periodeAuto, profilEffectif, calcSuivi, zoneRP, ZONES, parseF12 };
 });

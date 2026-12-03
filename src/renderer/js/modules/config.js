@@ -3,12 +3,17 @@
 App.route('config', {
   title: 'Configuration', live: false,
   async render(v, p) {
-    const tab = p.tab || 'base';
-    const tabs = [['base', 'Base de données'], ['wifi', 'WiFi'], ['ui', 'Interface'], ['poste', 'Poste & journal']];
+    const tab = p.tab || 'inst';
+    const tabs = [['inst', 'Installations & émissaires'], ['types', 'Types de surveillance'], ['base', 'Base de données'], ['wifi', 'WiFi'], ['ui', 'Interface'], ['poste', 'Poste & journal']];
     v.innerHTML = `<div class="wrap"><div class="tabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div><div id="pane"></div></div>`;
     $$('.tabs button', v).forEach(b => b.onclick = () => { App.setParams({ tab: b.dataset.t }); App.render(); });
     const pane = $('#pane', v);
     const cfg = await api.getConfig();
+    if (tab === 'inst') {
+      pane.innerHTML = `<p class="muted" style="margin-top:0">Installations, émissaires (surveillances, classement EIP/AIP, coche « Remplir la fiche de suivi ») et balises (coefficient, EIP/AIP, coche « Remplir la fiche de suivi »). Touchez une installation pour ouvrir ses onglets Émissaires, Balises et Plans.</p><div id="cfg-sub"></div>`;
+      return App.routes.installations.render($('#cfg-sub', pane), {});
+    }
+    if (tab === 'types') { pane.innerHTML = '<div id="cfg-sub"></div>'; return App.routes.types.render($('#cfg-sub', pane), {}); }
     ({ base: cfgBase, wifi: cfgWifi, ui: cfgUi, poste: cfgPoste })[tab](pane, cfg);
   },
   onStatus() { const f = App._cfgPaint; if (f) f(); }
