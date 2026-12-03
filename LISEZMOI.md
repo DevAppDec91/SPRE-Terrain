@@ -1,4 +1,4 @@
-# SPRE Terrain 1.0.3
+# SPRE Terrain 1.0.4
 
 Application Electron portable pour tablette tactile Windows : suivi des émissaires, requalification des barboteurs, zonage RP, stratégie de mesure / MIARO, outils de radioprotection.
 
@@ -15,9 +15,16 @@ SPRE Terrain est compilé et publié comme Mes Tâches : par GitHub Actions sur 
 
 **Si un antivirus bloque quand même le programme** (Norton « Unproven », SmartScreen) : excluez le dossier **avant** d'y enregistrer et décompresser le zip (Norton → Paramètres → Antivirus → Analyses et risques → Exclusions / Faibles risques → « Éléments à exclure de la détection Auto-Protect, … SONAR et Download Intelligence » → Ajouter des dossiers). Si le fichier est déjà en quarantaine : Sécurité → Historique → Quarantaine → *Restaurer et exclure ce fichier*. SmartScreen : *Informations complémentaires* → *Exécuter quand même*.
 
-## Mettre à jour
+## Mettre à jour (sans remplacer le programme)
 
-Quittez SPRE Terrain (bouton ⏻ en haut à droite), puis remplacez le dossier `SPRE_Terrain` par celui de la nouvelle version **en gardant le dossier `SPRE_Terrain_donnees`** (ou copiez-le à côté du nouveau `SPRE_Terrain.exe`). Vos données, la configuration réseau et le raccourci sont conservés.
+Chaque release contient aussi `SPRE_Terrain-<version>-mise-a-jour.zip` (quelques Mo). Il ne contient que `SPRE_Terrain\resources\app.asar`, le fichier qui porte tout le code de l'application. Ce n'est pas un programme : `SPRE_Terrain.exe` reste celui de la première installation et Norton n'a pas de nouveau programme à analyser.
+
+1. Quittez SPRE Terrain (bouton ⏻ en haut à droite).
+2. Téléchargez le zip de mise à jour, de préférence dans le dossier exclu de Norton.
+3. Ouvrez le zip, allez dans `SPRE_Terrain\resources\` et copiez **`app.asar`** dans le dossier `resources` de votre installation, en acceptant de **remplacer** le fichier existant.
+4. Relancez `SPRE_Terrain.exe`. Le numéro de version s'affiche sous le titre de l'accueil.
+
+Vos données (`SPRE_Terrain_donnees`), le raccourci et l'exclusion Norton ne changent pas. Il ne faudra remplacer tout le dossier que si une version change le moteur Electron (actuellement 45.6.0) ; ce sera indiqué dans la release.
 
 ## Publier une nouvelle version
 
