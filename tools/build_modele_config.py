@@ -78,8 +78,10 @@ FEUILLES = [
         ('Nom *', 18, None, None), ('Prénom *', 16, None, None), ('Matricule *', 14, None, 'Clé : un agent de même matricule est mis à jour.'),
         ('Fonction', 20, None, None), ('Actif', 8, 'Oui / Non', 'Vide = Oui.'),
         ('Installations (séparées par ;)', 36, None, "Noms d'installations séparés par ;"),
-        ('Groupes (séparés par ;)', 30, None, "Noms de groupes d'installations séparés par ;")],
-     [['EXEMPLE CURIE', 'Marie', 'A0001', 'Technicienne RP', 'Oui', 'EXEMPLE OSIRIS', '']]),
+        ('Groupes (séparés par ;)', 30, None, "Noms de groupes d'installations séparés par ;"),
+        ('Identifiant Windows', 18, None, "Compte de session Windows de l'agent : il identifie l'opérateur sur la tablette."),
+        ('Autorisation de modification', 14, 'Oui / Non', 'Oui = modification du référentiel, du zonage et de la configuration. Vide = inchangé (Non pour un nouvel agent).')],
+     [['EXEMPLE CURIE', 'Marie', 'A0001', 'Technicienne RP', 'Oui', 'EXEMPLE OSIRIS', '', 'mc000001', 'Non']]),
     ("Groupes", [
         ('Nom du groupe *', 26, None, None), ('Installations (séparées par ;)', 44, None, None), ('Commentaire', 36, None, None)],
      [['EXEMPLE Réacteurs', 'EXEMPLE OSIRIS', '']]),

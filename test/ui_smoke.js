@@ -10,7 +10,7 @@ const F7 = process.env.F7 || FX('F7_synthetique.xlsx'), ZON = process.env.ZON ||
 const errors = [];
 (async () => {
   fs.writeFileSync(path.join(DATA, 'config.json'), JSON.stringify({ fullscreen: false, deviceName: 'TEST' }));
-  const app = await electron.launch({ executablePath: require('electron'), args: [process.env.APP_PATH || path.join(__dirname, '..'), '--no-sandbox'], env: Object.assign({}, process.env, { SPRE_DATA_DIR: DATA }) });
+  const app = await electron.launch({ executablePath: require('electron'), args: [process.env.APP_PATH || path.join(__dirname, '..'), '--no-sandbox'], env: Object.assign({}, process.env, { SPRE_DATA_DIR: DATA, SPRE_UTILISATEUR: 'mcurie' }) });
   const win = await app.firstWindow();
   win.on('console', m => { if (m.type() === 'error') errors.push(m.text().slice(0, 90) + ' @ ' + JSON.stringify(m.location())); });
   win.on('pageerror', e => errors.push('pageerror: ' + e.message));
@@ -20,6 +20,11 @@ const errors = [];
   await app.evaluate(({ dialog, shell }, out) => { dialog.showSaveDialog = async (w, o) => ({ canceled: false, filePath: out + '/' + String((o && o.defaultPath) || 'x').split(/[\\/]/).pop() }); shell.openPath = async () => ''; }, OUT);
   await win.waitForSelector('.tile');
   await shot('01_accueil');
+  // compte Windows hors liste des agents : consultation (zonage, installations) ; puis mode administrateur
+  if (await win.$('[data-go=suivi]') || !await win.$('[data-go=zonage]') || !/Consultation/.test(await win.textContent('#b-ident'))) throw new Error('profil hors liste : accueil inattendu');
+  await win.click('#b-admin'); await win.waitForSelector('.modal #ad-a');
+  await win.fill('#ad-a', 'motdepasse1'); await win.fill('#ad-b', 'motdepasse1'); await win.click('.modal .btn.pri');
+  await win.waitForSelector('#b-ident.admin'); await win.waitForSelector('[data-go=suivi]'); await shot('01b_admin');
 
   // configuration de la base réseau
   await win.click('#st-db'); await win.waitForSelector('#c-net');
@@ -65,7 +70,8 @@ const errors = [];
   await win.fill('.modal [data-k=nom]', 'Curie'); await win.fill('.modal [data-k=prenom]', 'Marie'); await win.fill('.modal [data-k=matricule]', 'A001');
   await win.click('.modal [data-k=installations] >> text=OSIRIS');
   await win.click('.modal .btn.pri'); await win.waitForTimeout(400);
-  await win.selectOption('#op-sel', { label: '👤 CURIE Marie' });
+  await win.click('#lst tr.click'); await win.fill('.modal [data-k=identifiant]', 'MCurie'); await win.click('.modal .btn.pri'); await win.waitForTimeout(500);
+  if (!/CURIE Marie/.test(await win.textContent('#b-ident'))) throw new Error('opérateur non reconnu par son compte Windows');
   await shot('05_agents');
 
   // suivi : import F7 puis saisie avec changement d'appareil
@@ -176,6 +182,46 @@ const errors = [];
   const h1 = fa && await fa.$eval('h1', e => e.textContent); console.log('aide contextuelle :', fa && fa.url(), '·', h1);
   if (!fa || !/Plans/.test(h1)) throw new Error('aide contextuelle des plans non affichée');
   await shot('27_aide'); await win.click('.modal .btn.pri');
+  // matériel de mesure
+  await win.click('#b-home'); await win.click('[data-go=config][data-p*=materiel]'); await win.waitForSelector('#m-new');
+  await win.click('#m-new'); await win.fill('.modal [data-k=designation]', 'DG5'); await win.fill('.modal [data-k=numero_serie]', 'IR-001'); await win.fill('.modal [data-k=date_validite]', '2030-01-01'); await win.fill('.modal [data-k=ld_gamma]', '0,05');
+  if (!await win.isHidden('.modal [data-fld=ld_alpha]')) throw new Error('LD alpha affichée pour un appareil d\'irradiation');
+  await win.click('.modal .btn.pri'); await win.waitForTimeout(400);
+  await win.click('#m-new'); await win.fill('.modal [data-k=designation]', 'CoMo 170'); await win.click('.modal [data-k=type] >> text=Contamination'); await win.fill('.modal [data-k=numero_serie]', 'CT-002');
+  await win.fill('.modal [data-k=date_validite]', '2020-01-01'); await win.fill('.modal [data-k=ld_alpha]', '0,01'); await win.fill('.modal [data-k=ld_beta]', '0,1'); await win.click('.modal [data-k=ref_radioelement] >> text=Cs137');
+  await win.click('.modal .btn.pri'); await win.waitForTimeout(400); await shot('28_materiel');
+  // contrôle d'ambiance : critères et conformité automatiques
+  await win.click('#b-home'); await win.click('[data-go=ambiance]'); await win.click('#a-new'); await win.waitForSelector('#f-L');
+  await win.selectOption('#f-head [data-k=installation_id]', { label: 'OSIRIS' }); await win.fill('#f-head [data-k=local]', 'Hall 1');
+  await win.selectOption('#f-head [data-k=materiel_irra]', { index: 1 }); await win.selectOption('#f-head [data-k=materiel_conta]', { index: 1 });
+  const pt = async (i, rep, mes, zone, alpha) => {
+    if (i) await win.click('#f-add');
+    await win.fill(`#f-L tr[data-i="${i}"] [data-c=repere]`, rep); await win.fill(`#f-L tr[data-i="${i}"] [data-c=mesure]`, mes);
+    if (zone) await win.selectOption(`#f-L tr[data-i="${i}"] [data-c=zonage]`, zone);
+    if (alpha) await win.click(`#f-L tr[data-i="${i}"] [data-c=nature] >> text=α`);
+  };
+  await pt(0, 'RG1', '0,3', 'ZNd'); await pt(1, 'RG2', '3', 'ZS'); await pt(2, 'F1', '0,05', '', true); await pt(3, 'M1', '0,2', '');
+  const conf = await win.$$eval('#f-L tr', T => T.map(tr => tr.cells[5].textContent.trim()));
+  console.log("contrôle d'ambiance, conformités :", conf.join(' '), '·', await win.textContent('#f-mat'));
+  if (conf.join() !== 'OUI,NON,NON,OUI') throw new Error('conformités inattendues : ' + conf);
+  await shot('29_ambiance'); await win.click('#f-save'); await win.waitForSelector('.modal .btn.pri'); await win.click('.modal .btn.pri');   // validité dépassée : confirmer
+  await win.waitForSelector('#f-del'); await win.click('#f-xl'); await win.waitForTimeout(500);
+  // droits : tableau (admin) puis retour au profil hors liste
+  await win.click('#b-home'); await win.click('[data-go=config]'); await win.click('.tabs button[data-t=droits]'); await win.waitForSelector('#d-save'); await shot('30_droits');
+  await win.click('#b-admin'); await win.click('.modal .btn.pri'); await win.waitForSelector('#b-ident:not(.admin)');
+  await win.click('#b-home'); await win.waitForTimeout(300);
+  if (!/CURIE/.test(await win.textContent('#b-ident')) || !await win.$('[data-go=suivi]') || await win.$('[data-go=config][data-p*=maj]')) throw new Error('profil agent attendu après le mode administrateur');
+  // l'agent retiré de la liste (compte inconnu) : consultation seulement
+  await win.evaluate(async () => { await api.adminConnexion('motdepasse1'); const a = (await api.list('agents'))[0]; await api.save('agents', { id: a.id, identifiant: 'autre' }); await api.adminDeconnexion(); });
+  await win.evaluate(() => App.fillOperators()); await win.waitForSelector('#b-ident.visiteur');
+  await win.click('#b-home'); await win.waitForTimeout(300);
+  if (await win.$('[data-go=ambiance]')) throw new Error('tuile Contrôle d\'ambiance visible hors liste des agents');
+  await win.click('[data-go=zonage]'); await win.waitForSelector('.ro-bandeau'); await win.waitForTimeout(300);
+  if (await win.$('#view button:visible >> text=Importer Excel')) throw new Error('bouton de modification visible en consultation');
+  const refus = await win.evaluate(() => api.save('zonage', { donnees: {} }).then(() => 'accepté', e => String(e.message)));
+  console.log('écriture en consultation :', refus.slice(0, 110));
+  if (!/Droits insuffisants/.test(refus)) throw new Error('écriture non refusée par le processus principal');
+  await shot('31_consultation');
   const st = await win.evaluate(() => api.status());
   console.log('état base :', JSON.stringify(st.db));
   console.log('fichier réseau :', fs.existsSync(path.join(NET, 'spre_terrain.sqlite')), 'PDF :', fs.readdirSync(OUT).filter(f => f.endsWith('.pdf')));

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta name="keywords" content="contrôle d'ambiance;ambiance;point de mesure;RG;frottis;irradiation;contamination;critère;conformité;matériel;limite de détection;ZNd;ZS;ZCV;ZCJ">
+<title>Contrôle d'ambiance</title><link rel="stylesheet" href="aide.css"></head>
+<body>
+<h1>Contrôle d'ambiance</h1>
+<p>Une fiche de contrôle d'ambiance regroupe les points de mesure d'un local à une date, avec les appareils utilisés. Le critère et la conformité de chaque point sont calculés automatiquement.</p>
+<h2>Créer une fiche</h2>
+<ol>
+<li>Accueil &gt; <span class="b">Contrôle d'ambiance</span> &gt; <span class="b">＋ Nouvelle fiche</span>.</li>
+<li>Choisir l'installation, la date, le local, puis l'appareil d'irradiation et l'appareil de contamination : leurs limites de détection et leur date de validité s'affichent (un appareil hors validité est signalé).</li>
+<li>Saisir les points de mesure (<span class="b">＋ Point de mesure</span> pour en ajouter), puis <span class="b">Enregistrer</span>.</li>
+</ol>
+<h2>Colonnes du tableau</h2>
+<table>
+<tr><th>Colonne</th><th>Contenu</th></tr>
+<tr><td>1. Repère point de mesure</td><td>RG… pour l'irradiation, F… ou M… pour la contamination.</td></tr>
+<tr><td>2. Mesure</td><td>µSv/h (RG) ou Bq/cm² (F, M). « &lt;0,02 » ou « &lt;LD » : inférieur à la limite de détection.</td></tr>
+<tr><td>3. Zonage radioprotection</td><td>ZNd, ZS, ZCV ou ZCJ.</td></tr>
+<tr><td>4. Zone attenante</td><td>Oui / Non.</td></tr>
+<tr><td>5. Critère de conformité</td><td>Choisi automatiquement d'après le repère (et le zonage pour RG). Pour F et M, choisir α ou β/γ.</td></tr>
+<tr><td>6. Conformité</td><td>OUI si la mesure est strictement inférieure au critère, NON sinon.</td></tr>
+<tr><td>7. Observation</td><td>Texte libre.</td></tr>
+</table>
+<h2>Critères</h2>
+<table>
+<tr><th>Repère</th><th>Zonage / nature</th><th>Critère</th></tr>
+<tr><td rowspan="4">RG (irradiation)</td><td>ZNd</td><td>&lt; 0,5 µSv/h</td></tr>
+<tr><td>ZS</td><td>&lt; 2,5 µSv/h</td></tr>
+<tr><td>ZCV</td><td>&lt; 7,5 µSv/h</td></tr>
+<tr><td>ZCJ</td><td>&lt; 2000 µSv/h</td></tr>
+<tr><td rowspan="2">F, M (contamination)</td><td>alpha</td><td>&lt; 0,04 Bq/cm²</td></tr>
+<tr><td>bêta / gamma</td><td>&lt; 0,4 Bq/cm²</td></tr>
+</table>
+<h2>Import et éditions</h2>
+<p><span class="b">Importer Excel</span> lit un tableau aux 7 colonnes ci-dessus (la ligne d'en-tête commence par « Repère ») ; les critères et conformités sont recalculés. <span class="b">Export Excel</span> et <span class="b">PDF</span> éditent la fiche. Une suppression demande un motif.</p>
+<h2>Matériel de mesure</h2>
+<p>Configuration &gt; Matériel (ou la tuile Matériel de mesure) : désignation, type de mesure (irradiation ou contamination), numéro de série, date de validité ; limite de détection gamma (irradiation) ; limites de détection alpha et bêta et radioélément de référence Co60, Cs137, Am241, Pu239 ou Sr90 (contamination). <span class="b">＋ Ajouter un appareil</span> et <span class="b">Retirer</span> (avec motif).</p>
+<p class="voir">Voir aussi : <a href="zonage.html">Zonage RP</a> · <a href="droits.html">Droits d'accès</a></p>
+</body></html>

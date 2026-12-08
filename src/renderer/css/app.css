@@ -189,3 +189,10 @@ iframe.embed{flex:1;width:100%;border:0;background:#fff}
 .modal .mb:has(.svl-wrap){display:flex;flex-direction:column}
 .modal .mb:has(.svl-wrap) .svl-wrap{flex:1}
 @media (max-width:900px){.svl-wrap{flex-direction:column}.svl-side{flex:0 0 auto;max-height:30vh}}
+/* identité, droits, mode administrateur */
+button.op-sel{cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:inherit;font-size:14px}
+button.op-sel.visiteur{background:#4b5563}
+button.op-sel.admin{background:#b45309}
+#b-admin.on{background:#b45309;color:#fff}
+.ro-bandeau{margin:-18px -18px 14px;background:#fff7e0;border-bottom:1px solid #f0d27a;color:#7a5600;padding:8px 18px;font-size:14px}
+body.ro [data-ro-masque]{display:none!important}

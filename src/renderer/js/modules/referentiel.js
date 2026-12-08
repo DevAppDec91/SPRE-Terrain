@@ -22,7 +22,6 @@ function crudPage({ table, title, newLabel, cols, fields, searchText, sort, prep
         const m = UI.modal({
           title: isNew ? newLabel : title + ' · modification', body: UI.form(F, prepare ? prepare(row) : row), wide: F.length > 8,
           buttons: [
-            ...(table === 'agents' && !isNew ? [{ label: row.pin_hash ? 'Code PIN…' : 'Définir un code PIN', onClick: () => { gererPin(row); return false; } }] : []),
             ...(isNew ? [] : [{ label: 'Historique', onClick: () => { UI.historique(table, row.id, row.nom || ''); return false; } },
               { label: 'Supprimer', cls: 'danger', onClick: async () => {
               if (table === 'types_surveillance') {
@@ -69,17 +68,21 @@ const affect = r => [...(r.installations || []).map(id => (Ref.instOf(id) || {})
 App.route('agents', crudPage({
   table: 'agents', title: 'Agents', newLabel: 'Nouvel agent',
   sort: (a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'),
-  searchText: r => [r.nom, r.prenom, r.matricule, r.fonction].join(' '),
+  searchText: r => [r.nom, r.prenom, r.matricule, r.identifiant, r.fonction].join(' '),
   cols: [
     { l: 'Nom', f: r => `<b>${esc((r.nom || '').toUpperCase())}</b>` }, { l: 'Prénom', k: 'prenom' }, { l: 'Matricule', k: 'matricule' }, { l: 'Fonction', k: 'fonction' },
     { l: 'Affectations (installations / ▣ groupes)', f: affect },
-    { l: 'PIN', f: r => r.pin_hash ? '🔑' : '' },
+    { l: 'Identifiant Windows', f: r => esc(r.identifiant || '') },
+    { l: 'Modification', f: r => r.modification ? '<span class="badge b-ok">Autorisée</span>' : '' },
     { l: 'Actif', f: r => r.actif === 0 || r.actif === false ? '<span class="badge b-mut">Non</span>' : '<span class="badge b-ok">Oui</span>' }
   ],
-  prepare: r => Object.assign({ actif: true }, r, { actif: r.actif === undefined || r.actif === null ? true : !!r.actif }),
+  prepare: r => Object.assign({ actif: true }, r, { actif: r.actif === undefined || r.actif === null ? true : !!r.actif, modification: !!r.modification }),
+  afterSave: async () => App.fillOperators(),
   fields: () => [
     { k: 'nom', l: 'Nom', req: true }, { k: 'prenom', l: 'Prénom', req: true }, { k: 'matricule', l: 'Matricule', req: true }, { k: 'fonction', l: 'Fonction' },
+    { k: 'identifiant', l: 'Identifiant Windows (compte de session)', hint: "Compte ouvert sur la tablette (ex. ab123456). À défaut, le matricule est comparé au compte." },
     { k: 'actif', l: 'Agent actif', t: 'check' },
+    { k: 'modification', l: 'Autorisation de modification (référentiel, configuration, zonage…)', t: 'check' },
     { k: 'installations', l: 'Installations affectées', t: 'multi', opts: instOpts() },
     { k: 'groupes', l: "Groupes d'installations affectés", t: 'multi', opts: Ref.groupes.map(g => ({ v: g.id, l: g.nom })) }
   ]

@@ -26,7 +26,7 @@
       ['numero', 'N° de série'], ['emplacement', 'Emplacement (local)'], ['commentaire', 'Commentaire']],
       extra: [['coefficient', 'Coefficient (ancien champ)', ['Coefficient']]] },   // ancien modèle (v1) : encore lu à l'import
     moyens: { nom: 'Moyens de surveillance', cols: [['inst', 'Installation *'], ['element', 'Élément *'], ['kind', "Type d'élément *"], ['moyen', 'Moyen de surveillance *'], ['suivi', 'Remplir la fiche de suivi'], ['appareil', 'Appareil / n° de série'], ['compteur', 'Type de compteur'], ['debit_th', 'Débit théorique (m³/h)'], ['tolerance', 'Tolérance volume (%)'], ['liquide', 'Liquide'], ['mise_service', 'Mise en service']] },
-    agents: { nom: 'Agents', cols: [['nom', 'Nom *'], ['prenom', 'Prénom *'], ['matricule', 'Matricule *'], ['fonction', 'Fonction'], ['actif', 'Actif'], ['installations', 'Installations (séparées par ;)'], ['groupes', 'Groupes (séparés par ;)']] },
+    agents: { nom: 'Agents', cols: [['nom', 'Nom *'], ['prenom', 'Prénom *'], ['matricule', 'Matricule *'], ['fonction', 'Fonction'], ['actif', 'Actif'], ['installations', 'Installations (séparées par ;)'], ['groupes', 'Groupes (séparés par ;)'], ['identifiant', 'Identifiant Windows'], ['modification', 'Autorisation de modification']] },
     groupes: { nom: 'Groupes', cols: [['nom', 'Nom du groupe *'], ['installations', 'Installations (séparées par ;)'], ['commentaire', 'Commentaire']] }
   };
 
@@ -160,6 +160,8 @@
       const cur = ag.get(NK(mat)); const isNew = !cur;
       const o = { id: cur ? cur.id : uuid(), nom: T(r.nom), prenom: T(r.prenom), matricule: mat };
       put(o, 'fonction', T(r.fonction));
+      put(o, 'identifiant', T(r.identifiant));
+      const md = yes(r.modification); if (md !== null) o.modification = md ? 1 : 0;
       const a = yes(r.actif); if (a !== null) o.actif = a ? 1 : 0; else if (isNew) o.actif = 1;
       if (T(r.installations)) o.installations = list(r.installations).map(n => instId(n, 'Agents', r._ligne)).filter(Boolean);
       if (T(r.groupes)) o.groupes = list(r.groupes).map(n => { const g = grp.get(NK(n)); if (!g) E('Agents', r._ligne, `groupe « ${n} » inconnu.`); return g ? g.id : null; }).filter(Boolean);
@@ -187,7 +189,7 @@
       { name: 'Émissaires', rows: [H('emissaires'), ...data.emis.map(e => [instNom(e.installation_id), e.nom, e.classement || '', e.commentaire || ''])] },
       { name: 'Balises', rows: [H('balises'), ...data.balises.map(b => SHEETS.balises.cols.map(([k]) => k === 'inst' ? instNom(b.installation_id) : (b[k] ?? '')))] },
       { name: 'Moyens de surveillance', rows: [H('moyens'), ...moy] },
-      { name: 'Agents', rows: [H('agents'), ...data.agents.map(a => [a.nom, a.prenom, a.matricule, a.fonction || '', a.actif === 0 || a.actif === false ? 'Non' : 'Oui', (a.installations || []).map(instNom).filter(Boolean).join(' ; '), (a.groupes || []).map(id => (data.groupes.find(g => g.id === id) || {}).nom).filter(Boolean).join(' ; ')])] },
+      { name: 'Agents', rows: [H('agents'), ...data.agents.map(a => [a.nom, a.prenom, a.matricule, a.fonction || '', a.actif === 0 || a.actif === false ? 'Non' : 'Oui', (a.installations || []).map(instNom).filter(Boolean).join(' ; '), (a.groupes || []).map(id => (data.groupes.find(g => g.id === id) || {}).nom).filter(Boolean).join(' ; '), a.identifiant || '', a.modification ? 'Oui' : 'Non'])] },
       { name: 'Groupes', rows: [H('groupes'), ...data.groupes.map(g => [g.nom, (g.installations || []).map(instNom).filter(Boolean).join(' ; '), g.commentaire || ''])] }
     ];
   }

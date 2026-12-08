@@ -15,10 +15,10 @@ const SOMMAIRE = [
   ['index', 'Bienvenue'],
   ['demarrage', 'Premiers pas'],
   ['accueil', "Page d'accueil"],
-  ['', 'Terrain', [['suivi', 'Suivi des émissaires et balises (F7)'], ['planning', 'Planning des prélèvements (F12)'], ['plans', 'Plans des installations'], ['requalif', 'Requalification des barboteurs (F11)']]],
+  ['', 'Terrain', [['suivi', 'Suivi des émissaires et balises (F7)'], ['planning', 'Planning des prélèvements (F12)'], ['plans', 'Plans des installations'], ['requalif', 'Requalification des barboteurs (F11)'], ['ambiance', "Contrôle d'ambiance"]]],
   ['', 'Radioprotection', [['zonage', 'Zonage RP'], ['strategie', 'Stratégie de mesure / MIARO'], ['outils', 'Outils radioprotection']]],
   ['referentiel', 'Référentiel'],
-  ['', 'Système', [['configuration', 'Configuration'], ['synchro', 'Synchronisation réseau / local'], ['wifi', 'WiFi'], ['maj', "Mise à jour de l'application"], ['tracabilite', 'Traçabilité']]],
+  ['', 'Système', [['configuration', 'Configuration'], ['synchro', 'Synchronisation réseau / local'], ['wifi', 'WiFi'], ['maj', "Mise à jour de l'application"], ['droits', "Droits d'accès"], ['tracabilite', 'Traçabilité']]],
   ['depannage', 'Questions fréquentes et dépannage']
 ];
 

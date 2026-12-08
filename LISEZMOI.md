@@ -1,4 +1,4 @@
-# SPRE Terrain 1.8.0
+# SPRE Terrain 1.9.0
 
 Application Electron portable pour tablette tactile Windows : suivi des émissaires, requalification des barboteurs, zonage RP, stratégie de mesure / MIARO, outils de radioprotection.
 
@@ -72,6 +72,17 @@ Electron est figé (45.6.0) parce que la mise à jour intégrée ne remplace que
 - Les modifications sont datées par une **horloge logique hybride** : une tablette dont l'horloge retarde ne peut plus écraser une saisie plus récente. Un écart de plus de 5 min avec le serveur de fichiers est signalé (Configuration → Base de données) ; les horloges doivent rester synchronisées par Windows.
 - Quand deux tablettes ont modifié la même ligne hors réseau, la plus récente l'emporte et l'autre version est **conservée dans l'historique** (conflit signalé).
 - La récupération périodique ne relit le fichier réseau que s'il a changé (date et taille), ce qui allège le partage.
+
+## Opérateur, droits et mode administrateur (1.9.0)
+
+- **Opérateur = compte Windows** : l'agent dont l'*identifiant Windows* (à défaut le matricule) correspond au compte de session est l'opérateur ; il n'y a plus de liste de choix ni de code PIN.
+- **Profils** : hors liste des agents → consultation (zonage RP, installations, plans) ; agent → saisie des données de terrain (F7, F12, F11, contrôle d'ambiance) ; agent avec la case **« Autorisation de modification »** → modification du référentiel, du zonage, du matériel et de la configuration ; **mode administrateur** (bouton 🔑, mot de passe partagé, fermé après 30 min sans modification) → tout.
+- **Configuration → Droits** : tableau des droits de chaque onglet pour chaque profil (aucun accès / consultation / saisie), modifiable en mode administrateur et partagé par la base réseau. Les droits sont appliqués par le processus principal (une écriture non autorisée est refusée), l'interface masque en plus les onglets et boutons non autorisés.
+- **Mise en service** : au premier lancement de la 1.9.0, tous les comptes sont en consultation tant que l'identifiant Windows des agents n'est pas renseigné. Ouvrir le mode administrateur (🔑 : le premier mot de passe est créé à ce moment), puis renseigner les identifiants (Agents, ou colonne « Identifiant Windows » du modèle Excel).
+
+## Contrôle d'ambiance (1.9.0)
+
+Fiche par installation / local / date avec les appareils utilisés, et tableau de 7 colonnes : repère, mesure, zonage RP, zone attenante, critère de conformité, conformité, observation. Critère choisi d'après le repère : **RG** (irradiation) ZNd < 0,5 · ZS < 2,5 · ZCV < 7,5 · ZCJ < 2000 µSv/h ; **F, M** (contamination) alpha < 0,04 · bêta/gamma < 0,4 Bq/cm². Conformité = mesure strictement inférieure au critère (« <LD » ou « <x » acceptés). Import / export Excel des 7 colonnes, PDF. **Matériel de mesure** (Configuration → Matériel) : désignation, type (irradiation / contamination), n° de série, date de validité, LD gamma, ou LD alpha, LD bêta et radioélément de référence (Co60, Cs137, Am241, Pu239, Sr90).
 
 ## Traçabilité
 

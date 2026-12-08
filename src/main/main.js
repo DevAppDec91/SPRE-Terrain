@@ -5,6 +5,7 @@ if (!app.requestSingleInstanceLock()) { app.exit(0); process.exit(0); }
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const Droits = require('../shared/droits');
 const { pathToFileURL } = require('url');
 const { Store, uuid } = require('./db');
 const { Wifi, SSID_DEFAUT } = require('./wifi');
@@ -134,9 +135,9 @@ const store = new Store({
   deviceId: CONFIG.deviceId,
   netPath: CONFIG.netDbPath,
   onStatus: s => { lastDb = s; send('status', { db: s }); },
-  onData: () => send('data-changed', {}),
+  onData: () => { send('data-changed', {}); try { envoyerDroits(); } catch (e) {} },
   log,
-  auteur: () => { try { const a = CONFIG.operateur ? store.get('agents', CONFIG.operateur) : null; return a ? `${String(a.nom || '').toUpperCase()} ${a.prenom || ''}`.trim() : ''; } catch (e) { return ''; } }
+  auteur: () => { try { return auteurCourant(); } catch (e) { return COMPTE; } }
 });
 const wifi = new Wifi({
   ssid: CONFIG.wifiSsid, auto: CONFIG.wifiAuto, log, reseauOk: () => store.status.reachable,
@@ -175,20 +176,81 @@ function createWindow() {
 /* ---------- IPC ---------- */
 function h(ch, fn) { ipcMain.handle(ch, async (e, ...a) => { try { return await fn(...a); } catch (err) { log('Erreur ' + ch + ' : ' + err.message); throw err; } }); }
 
+/* ---------- Identité (compte Windows) et droits ----------
+   L'opérateur est l'agent dont l'identifiant (ou le matricule) correspond au compte Windows ouvert.
+   Les droits de chaque profil par onglet viennent du paramètre partagé « droits » (Configuration → Droits).
+   Ils sont appliqués ici : l'interface ne fait que masquer ce qui n'est pas autorisé. */
+const COMPTE = String(process.env.SPRE_UTILISATEUR || (() => { try { return os.userInfo().username; } catch (e) { return process.env.USERNAME || ''; } })()).trim();
+let adminJusqua = 0, adminEchecs = 0, adminBloqueJusqua = 0;
+const ADMIN_DUREE = 30 * 60 * 1000;
+const adminActif = () => Date.now() < adminJusqua;
+function agentCourant() {
+  const c = COMPTE.toLowerCase(); if (!c) return null;
+  return store.list('agents').find(a => a.actif !== 0 && a.actif !== false && [a.identifiant, a.matricule].some(x => x && String(x).trim().toLowerCase() === c)) || null;
+}
+function profilCourant(a = agentCourant()) { return adminActif() ? 'admin' : a ? (a.modification ? 'modif' : 'agent') : 'visiteur'; }
+const matriceDroits = () => Droits.matrice(store.getParam('droits', null));
+function auteurCourant() {
+  const a = agentCourant();
+  const nom = a ? `${String(a.nom || '').toUpperCase()} ${a.prenom || ''}`.trim() : `compte ${COMPTE || '?'}`;
+  return adminActif() ? nom + ' (administrateur)' : nom;
+}
+function identite() {
+  const a = agentCourant();
+  return { compte: COMPTE, agent: a ? { id: a.id, nom: a.nom, prenom: a.prenom } : null, profil: profilCourant(a), admin: adminActif(), adminJusqua,
+    adminDefini: !!store.getParam('admin_mdp', null), matrice: matriceDroits() };
+}
+function exiger(ok, quoi) {
+  if (ok) { if (adminActif()) adminJusqua = Date.now() + ADMIN_DUREE; return; }   // activité en mode administrateur : prolonge la session
+  log(`Action refusée (${quoi}) au profil ${profilCourant()} — compte ${COMPTE}.`);
+  throw new Error(`Droits insuffisants pour ${quoi}. Demandez l'autorisation de modification ou passez en mode administrateur.`);
+}
+const exigerOnglet = (o, quoi) => exiger(Droits.niveau(matriceDroits(), profilCourant(), o) >= 2, quoi);
+const exigerTable = (t, obj) => exiger(Droits.peutEcrire(matriceDroits(), profilCourant(), t, obj), 'modifier « ' + t + ' »');
+let notifDroits = '';
+function envoyerDroits() { const d = identite(); const k = JSON.stringify(d); if (k !== notifDroits) { notifDroits = k; send('droits', d); } }
+setInterval(() => { if (adminJusqua && !adminActif()) { adminJusqua = 0; log('Mode administrateur terminé (inactivité).'); } envoyerDroits(); }, 15000);
+
+const mdpHash = (mdp, sel) => crypto.pbkdf2Sync(String(mdp), 'spre-admin:' + sel, 200000, 32, 'sha256').toString('hex');
+h('droits:get', () => identite());
+h('admin:connexion', (mdp) => {
+  if (Date.now() < adminBloqueJusqua) throw new Error('Trop d\'essais : réessayez dans quelques secondes.');
+  const enr = store.getParam('admin_mdp', null);
+  if (!enr) throw new Error('Aucun mot de passe administrateur n\'est encore défini.');
+  const ok = crypto.timingSafeEqual(Buffer.from(enr.hash, 'hex'), Buffer.from(mdpHash(mdp || '', enr.sel), 'hex'));
+  if (!ok) { if (++adminEchecs >= 5) { adminBloqueJusqua = Date.now() + 30000; adminEchecs = 0; } log(`Mot de passe administrateur erroné (compte ${COMPTE}).`); envoyerDroits(); return false; }
+  adminEchecs = 0; adminJusqua = Date.now() + ADMIN_DUREE; log(`Mode administrateur ouvert (compte ${COMPTE}).`); envoyerDroits(); return true;
+});
+h('admin:deconnexion', () => { adminJusqua = 0; log('Mode administrateur fermé.'); envoyerDroits(); return true; });
+h('admin:definir', (mdp) => {
+  // premier mot de passe : possible tant qu'aucun n'existe ; ensuite, seulement en mode administrateur
+  if (store.getParam('admin_mdp', null)) exiger(adminActif(), 'changer le mot de passe administrateur');
+  if (String(mdp || '').length < 6) throw new Error('le mot de passe doit comporter au moins 6 caractères');
+  const sel = crypto.randomBytes(16).toString('hex');
+  store.save('params', { id: 'admin_mdp', valeur: { sel, hash: mdpHash(mdp, sel) } }, { motif: 'mot de passe administrateur défini' });
+  adminJusqua = Date.now() + ADMIN_DUREE; log(`Mot de passe administrateur défini (compte ${COMPTE}).`); envoyerDroits(); return true;
+});
+h('droits:set', (m) => {
+  exiger(adminActif(), 'modifier le tableau des droits');
+  store.save('params', { id: 'droits', valeur: Droits.matrice(m) }, { motif: 'tableau des droits modifié' }); envoyerDroits(); return identite();
+});
+
 h('db:list', (t, o) => store.list(t, o));
 h('db:get', (t, id) => store.get(t, id));
-h('db:save', (t, o, ctx) => store.save(t, o, ctx));
-h('db:saveMany', (t, l, ctx) => store.saveMany(t, l, ctx));
-h('db:remove', (t, id, ctx) => store.remove(t, id, ctx));
+h('db:save', (t, o, ctx) => { exigerTable(t, o); return store.save(t, o, ctx); });
+h('db:saveMany', (t, l, ctx) => { for (const o of l || []) exigerTable(t, o); return store.saveMany(t, l, ctx); });
+h('db:remove', (t, id, ctx) => { exigerTable(t, t === 'imports' ? store.get(t, id) : null); return store.remove(t, id, ctx); });
 h('db:historique', (o) => store.historique(o));
 /* code PIN des opérateurs : dérivation lente (PBKDF2), sel = identifiant de l'agent */
 const crypto = require('crypto');
 const pinHash = (id, pin) => 'pbkdf2$' + crypto.pbkdf2Sync(String(pin), 'spre-terrain:' + id, 120000, 32, 'sha256').toString('hex');
 h('pin:definir', (id, pin) => {
+  exigerOnglet('agents', 'modifier un agent');
   if (!/^\d{4,8}$/.test(String(pin || ''))) throw new Error('le code PIN doit comporter 4 à 8 chiffres');
   store.save('agents', { id, pin_hash: pinHash(id, pin) }, { motif: 'code PIN défini' }); return true;
 });
-h('pin:retirer', (id) => { store.save('agents', { id, pin_hash: null }, { motif: 'code PIN retiré' }); return true; });
+h('pin:retirer', (id) => {
+  exigerOnglet('agents', 'modifier un agent'); store.save('agents', { id, pin_hash: null }, { motif: 'code PIN retiré' }); return true; });
 h('pin:verifier', (id, pin) => {
   const a = store.get('agents', id); if (!a) return false;
   const ok = !a.pin_hash || crypto.timingSafeEqual(Buffer.from(a.pin_hash), Buffer.from(pinHash(id, pin)));
@@ -196,7 +258,11 @@ h('pin:verifier', (id, pin) => {
   return ok;
 });
 h('param:get', (k, d) => store.getParam(k, d));
-h('param:set', (k, v) => store.setParam(k, v));
+h('param:set', (k, v) => {
+  const o = Droits.ongletsParam(String(k));
+  exiger(o ? o.some(x => Droits.niveau(matriceDroits(), profilCourant(), x) >= 2) : adminActif(), 'modifier le paramètre « ' + k + ' »');
+  return store.setParam(k, v);
+});
 h('sync:now', () => store.status.reachable || CONFIG.netDbPath ? store.sync('manuelle') : { ok: false, msg: 'Aucun emplacement réseau configuré.' });
 h('net:check', () => store.check());
 h('status:get', () => ({ db: lastDb || store.status, wifi: lastWifi || wifi.status, config: CONFIG, dataDir: DATA_DIR, version: app.getVersion(), log: LOG.slice(-100) }));
@@ -204,7 +270,9 @@ h('config:get', () => CONFIG);
 const CONFIG_MODIFIABLE = ['deviceName', 'netDbPath', 'syncIntervalSec', 'wifiSsid', 'wifiAuto', 'vkbd', 'vkbdLayout', 'fullscreen', 'zoom', 'operateur', 'majSource', 'majDossier', 'majAuto'];
 h('config:set', async (patch, pin) => {
   const before = Object.assign({}, CONFIG);
-  patch = Object.fromEntries(Object.entries(patch || {}).filter(([k]) => CONFIG_MODIFIABLE.includes(k)));
+  patch = Object.fromEntries(Object.entries(patch || {}).filter(([k]) => CONFIG_MODIFIABLE.includes(k) && k !== 'operateur'));   // opérateur : compte Windows
+  if (Object.keys(patch).some(k => /^maj/.test(k))) exigerOnglet('maj', 'régler la mise à jour');
+  if (Object.keys(patch).some(k => !/^maj/.test(k))) exigerOnglet('config', 'modifier la configuration');
   if (patch.operateur) {
     const a = store.get('agents', patch.operateur);
     if (!a) throw new Error('agent inconnu');
@@ -340,6 +408,7 @@ h('db:exportCopy', async () => {
   return r.filePath;
 });
 h('db:importMerge', async () => {
+  exiger(adminActif(), 'fusionner une autre base');
   const r = await dialog.showOpenDialog(win, { title: 'Fusionner une base SQLite', properties: ['openFile'], filters: [{ name: 'SQLite', extensions: ['sqlite', 'db'] }] });
   if (r.canceled) return null;
   const res = await store.importDatabase(r.filePaths[0]);
@@ -404,6 +473,7 @@ async function majCheck() {
 h('maj:etat', () => majInfoBase());
 h('maj:check', () => majCheck());
 h('maj:telecharger', async () => {
+  exigerOnglet('maj', 'mettre à jour l\'application');
   const info = majDispo;
   if (!info) throw new Error("rechercher d'abord une mise à jour");
   await fs.promises.mkdir(MAJ_DIR, { recursive: true });
@@ -417,6 +487,7 @@ h('maj:telecharger', async () => {
   return Object.assign({ sha: !!sha }, r);
 });
 h('maj:fichier', async () => {
+  exigerOnglet('maj', 'mettre à jour l\'application');
   const d = await dialog.showOpenDialog(win, { title: 'Zip de mise à jour SPRE Terrain', properties: ['openFile'], filters: [{ name: 'Zip', extensions: ['zip'] }] });
   if (d.canceled) return null;
   const f = d.filePaths[0];
@@ -438,11 +509,13 @@ function lancerScript(opts) {
   return { ok: true };
 }
 h('maj:installer', () => {
+  exigerOnglet('maj', 'mettre à jour l\'application');
   if (!majPrete || !fs.existsSync(majPrete.file)) return { ok: false, msg: "Aucune mise à jour prête : la télécharger d'abord." };
   log(`Installation de la version ${majPrete.version} (redémarrage).`);
   return lancerScript({ newAsar: majPrete.file });
 });
 h('maj:retour', () => {
+  exigerOnglet('maj', 'revenir à la version précédente');
   if (!fs.existsSync(path.join(process.resourcesPath, 'app.asar.bak'))) return { ok: false, msg: 'Aucune version précédente conservée.' };
   log('Retour à la version précédente (redémarrage).');
   return lancerScript({ restore: true });

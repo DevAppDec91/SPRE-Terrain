@@ -13,7 +13,7 @@ const crypto = require('crypto');
 /* Schéma : colonnes métier de chaque table (les colonnes id, updated_at, deleted, origin sont communes).
    json : colonnes contenant des objets / tableaux (sérialisés en texte). */
 const SCHEMA = {
-  agents:        { cols: ['nom', 'prenom', 'matricule', 'installations', 'groupes', 'fonction', 'actif', 'pin_hash'], json: ['installations', 'groupes'] },
+  agents:        { cols: ['nom', 'prenom', 'matricule', 'installations', 'groupes', 'fonction', 'actif', 'pin_hash', 'identifiant', 'modification'], json: ['installations', 'groupes'] },
   groupes:       { cols: ['nom', 'installations', 'commentaire'], json: ['installations'] },
   installations: { cols: ['nom', 'inb', 'batiment', 'rep_plans', 'classement', 'commentaire'], json: [] },
   emissaires:    { cols: ['installation_id', 'nom', 'repere', 'classement', 'surveillances', 'commentaire', 'suivi'], json: ['surveillances'] },
@@ -27,6 +27,10 @@ const SCHEMA = {
   zonage:        { cols: ['installation_id', 'donnees', 'ordre'], json: ['donnees'] },
   imports:       { cols: ['module', 'nom', 'donnees'], json: ['donnees'] },
   params:        { cols: ['valeur'], json: ['valeur'] },
+  /* matériel de mesure : type « irradiation » (LD gamma) ou « contamination » (LD alpha, LD bêta, radioélément de référence) */
+  materiels:     { cols: ['designation', 'type', 'numero_serie', 'date_validite', 'ld_gamma', 'ld_alpha', 'ld_beta', 'ref_radioelement', 'commentaire', 'actif'], json: [] },
+  /* contrôle d'ambiance : une fiche (installation, date, matériel) et ses points de mesure (lignes) */
+  ambiance:      { cols: ['installation_id', 'date', 'local', 'operateur', 'materiel_irra', 'materiel_conta', 'lignes', 'commentaire'], json: ['lignes'] },
   /* Historique des modifications (traçabilité) : une ligne par création / modification / suppression / conflit,
      jamais modifiée ensuite. Remarque : suivi.emissaire_id contient l'identifiant d'un émissaire OU d'une balise. */
   historique:    { cols: ['table_nom', 'ligne_id', 'action', 'auteur', 'poste', 'motif', 'avant', 'apres'], json: ['avant', 'apres'] }

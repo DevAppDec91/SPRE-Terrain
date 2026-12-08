@@ -3,8 +3,11 @@
 App.route('config', {
   title: 'Configuration', live: false,
   async render(v, p) {
-    const tab = p.tab || 'inst';
-    const tabs = [['inst', 'Installations & émissaires'], ['types', 'Types de surveillance'], ['base', 'Base de données'], ['wifi', 'WiFi'], ['ui', 'Interface'], ['maj', 'Mise à jour'], ['histo', 'Historique'], ['poste', 'Poste & journal']];
+    // onglets visibles selon les droits du profil (Configuration → Droits)
+    const tabs = [['inst', 'Installations & émissaires'], ['types', 'Types de surveillance'], ['materiel', 'Matériel'], ['base', 'Base de données'], ['wifi', 'WiFi'], ['ui', 'Interface'], ['maj', 'Mise à jour'], ['histo', 'Historique'], ['droits', 'Droits'], ['poste', 'Poste & journal']]
+      .filter(([k]) => k === 'droits' || App.niveau('config', { tab: k }) > 0);
+    const tab = tabs.some(([k]) => k === p.tab) ? p.tab : tabs[0][0];
+    if (tab !== p.tab) { App.setParams({ tab }); if (App.niveau('config', { tab }) === 1) return App.render(); }
     v.innerHTML = `<div class="wrap"><div class="tabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div><div id="pane"></div></div>`;
     $$('.tabs button', v).forEach(b => b.onclick = () => { App.setParams({ tab: b.dataset.t }); App.render(); });
     const pane = $('#pane', v);
@@ -19,7 +22,7 @@ App.route('config', {
       return App.routes.installations.render($('#cfg-sub', pane), {});
     }
     if (tab === 'types') { pane.innerHTML = '<div id="cfg-sub"></div>'; return App.routes.types.render($('#cfg-sub', pane), {}); }
-    ({ base: cfgBase, wifi: cfgWifi, ui: cfgUi, maj: cfgMaj, histo: cfgHisto, poste: cfgPoste })[tab](pane, cfg);
+    ({ base: cfgBase, wifi: cfgWifi, ui: cfgUi, maj: cfgMaj, histo: cfgHisto, poste: cfgPoste, materiel: cfgMateriel, droits: cfgDroits })[tab](pane, cfg);
   },
   onStatus() { const f = App._cfgPaint; if (f) f(); }
 });
@@ -225,4 +228,91 @@ async function cfgHisto(pane) {
     rows: [['Date', 'Action', 'Données', 'Opérateur', 'Poste', 'Motif', 'Avant', 'Après'], ...L.map(h => [UI.dateTime(h.updated_at), h.action, UI.LIB_TABLES[h.table_nom] || h.table_nom, h.auteur || '', h.poste || '', h.motif || '', JSON.stringify(h.avant || {}), JSON.stringify(h.apres || {})])] }]);
   App._cfgPaint = null;
   load();
+}
+
+/* ---------- Matériel de mesure ---------- */
+const RADIOELEMENTS = ['Co60', 'Cs137', 'Am241', 'Pu239', 'Sr90'];
+async function cfgMateriel(pane) {
+  const L = (await api.list('materiels')).sort((a, b) => String(a.type).localeCompare(String(b.type)) || String(a.designation).localeCompare(String(b.designation)));
+  const auj = UI.today();
+  pane.innerHTML = `<p class="muted" style="margin-top:0">Appareils utilisés pour les contrôles d'ambiance. Irradiation : limite de détection gamma. Contamination : limites de détection alpha et bêta, radioélément de référence. Un appareil dont la date de validité est dépassée est signalé dans les fiches.</p>
+    <div class="bar"><input type="text" id="m-q" placeholder="Rechercher…" style="max-width:320px"><span class="sp"></span><button class="btn pri" id="m-new">＋ Ajouter un appareil</button></div><div id="m-lst"></div>`;
+  const paint = () => {
+    const q = UI.norm($('#m-q', pane).value);
+    const R = L.filter(m => !q || UI.norm([m.designation, m.numero_serie, m.type, m.ref_radioelement].join(' ')).includes(q));
+    $('#m-lst', pane).innerHTML = UI.table([
+      { l: 'Désignation', k: 'designation' }, { l: 'Type de mesure', f: m => m.type === 'irradiation' ? 'Irradiation' : m.type === 'contamination' ? 'Contamination' : '—' },
+      { l: 'N° de série', k: 'numero_serie' },
+      { l: 'Validité', f: m => m.date_validite ? (m.date_validite < auj ? `<span class="badge b-bad">${UI.date(m.date_validite)}</span>` : UI.date(m.date_validite)) : '—' },
+      { l: 'LD γ (µSv/h)', n: 1, f: m => m.type === 'irradiation' ? esc(UI.fmt(m.ld_gamma, 3)) : '' },
+      { l: 'LD α (Bq/cm²)', n: 1, f: m => m.type === 'contamination' ? esc(UI.fmt(m.ld_alpha, 3)) : '' },
+      { l: 'LD β (Bq/cm²)', n: 1, f: m => m.type === 'contamination' ? esc(UI.fmt(m.ld_beta, 3)) : '' },
+      { l: 'Référence', f: m => m.type === 'contamination' ? esc(m.ref_radioelement || '') : '' },
+      { l: 'Actif', f: m => UI.yn(m.actif !== 0 && m.actif !== false) }
+    ], R, { click: true, empty: L.length ? 'Aucun résultat.' : 'Aucun appareil : « ＋ Ajouter un appareil ».' });
+    $$('#m-lst tr.click', pane).forEach(tr => tr.onclick = () => editMateriel(R[+tr.dataset.i]));
+  };
+  $('#m-q', pane).oninput = paint; $('#m-new', pane).onclick = () => editMateriel(null);
+  paint();
+}
+function editMateriel(row) {
+  const isNew = !row; row = row ? Object.assign({}, row) : { type: 'irradiation', actif: true };
+  if (row.actif === undefined || row.actif === null) row.actif = true;
+  const F = [
+    { k: 'designation', l: 'Désignation (modèle)', req: true }, { k: 'type', l: 'Type de mesure', t: 'seg', opts: [{ v: 'irradiation', l: 'Irradiation' }, { v: 'contamination', l: 'Contamination' }] },
+    { k: 'numero_serie', l: 'Numéro de série', req: true }, { k: 'date_validite', l: 'Date de validité', t: 'date' },
+    { k: 'ld_gamma', l: 'Limite de détection gamma (µSv/h)', t: 'num' },
+    { k: 'ld_alpha', l: 'Limite de détection alpha (Bq/cm²)', t: 'num' }, { k: 'ld_beta', l: 'Limite de détection bêta (Bq/cm²)', t: 'num' },
+    { k: 'ref_radioelement', l: 'Radioélément de référence', t: 'seg', opts: RADIOELEMENTS },
+    { k: 'commentaire', l: 'Commentaire', t: 'textarea', rows: 2 }, { k: 'actif', l: 'Appareil en service', t: 'check' }
+  ];
+  const m = UI.modal({ title: isNew ? 'Nouvel appareil de mesure' : 'Appareil · ' + (row.designation || ''), wide: true, body: UI.form(F, row),
+    buttons: [...(isNew ? [] : [{ label: 'Historique', onClick: () => { UI.historique('materiels', row.id, row.designation || ''); return false; } },
+      { label: 'Retirer', cls: 'danger', onClick: async () => {
+        const motif = await UI.motif("Retirer l'appareil", `${row.designation || ''} n° ${row.numero_serie || ''}. Les fiches existantes gardent la référence.`); if (motif === null) return false;
+        await api.remove('materiels', row.id, { motif }); UI.toast('Appareil retiré.'); App.render(); } }]),
+      '|', { label: 'Annuler' }, { label: 'Enregistrer', cls: 'pri', onClick: async mm => {
+        const val = UI.read(mm.body, F);
+        const err = F.find(f => f.req && !val[f.k]); if (err) { UI.toast('Champ obligatoire : ' + err.l, 'bad'); return false; }
+        if (!val.type) { UI.toast('Choisir le type de mesure.', 'bad'); return false; }
+        if (val.type === 'irradiation') { val.ld_alpha = null; val.ld_beta = null; val.ref_radioelement = ''; } else val.ld_gamma = null;
+        val.actif = val.actif ? 1 : 0;
+        await api.save('materiels', Object.assign(isNew ? {} : { id: row.id }, val)); UI.toast('Enregistré.', 'ok'); App.render();
+      } }] });
+  const vis = () => { const t = $('[data-k=type]', m.body).dataset.v; ['ld_gamma'].forEach(k => { $(`[data-fld=${k}]`, m.body).style.display = t === 'irradiation' ? '' : 'none'; }); ['ld_alpha', 'ld_beta', 'ref_radioelement'].forEach(k => { $(`[data-fld=${k}]`, m.body).style.display = t === 'contamination' ? '' : 'none'; }); };
+  UI.bind(m.body, vis); vis();
+}
+
+/* ---------- Droits par onglet ---------- */
+async function cfgDroits(pane) {
+  const d = await api.droits(), admin = d.admin, M = JSON.parse(JSON.stringify(d.matrice));
+  const agents = Ref.agents.filter(a => a.actif !== 0 && a.actif !== false);
+  const P = Droits.PROFILS;
+  pane.innerHTML = `<div class="card"><h3>Votre accès</h3><p style="margin:0">Compte Windows <b>${esc(d.compte || '?')}</b> · ${d.agent ? 'agent <b>' + esc(Ref.agentNom(d.agent)) + '</b>' : '<b>absent de la liste des agents</b>'} · profil <b>${esc((P.find(x => x.id === d.profil) || {}).nom || d.profil)}</b></p>
+      <p class="muted small" style="margin-bottom:0">L'opérateur est l'agent dont l'<b>identifiant Windows</b> (à défaut le matricule) correspond au compte ouvert sur la tablette. Hors liste : consultation. Case « Autorisation de modification » de la fiche agent : profil « ${esc(P[2].nom)} ». Le mode administrateur (🔑, mot de passe) donne tous les droits.</p></div>
+    <div class="card"><h3>Tableau des droits</h3>
+      ${admin ? '' : '<p class="muted" style="margin-top:0">Consultation : seul le mode administrateur permet de modifier ce tableau.</p>'}
+      <div class="tbl-wrap"><table class="t"><thead><tr><th>Onglet</th>${P.map(x => `<th>${esc(x.nom)}</th>`).join('')}</tr></thead><tbody>
+      ${Object.entries(Droits.ONGLETS).map(([o, x]) => `<tr><td>${esc(x[0])}</td>${P.map(pr => pr.id === 'admin' ? '<td class="muted">Saisie</td>'
+        : `<td><select data-o="${o}" data-p="${pr.id}" data-kb="none" data-ro-ok="1" ${admin ? '' : 'disabled'}>${Droits.NIVEAUX.map((n, i) => `<option value="${i}" ${M[o][pr.id] === i ? 'selected' : ''}>${n}</option>`).join('')}</select></td>`).join('')}</tr>`).join('')}
+      </tbody></table></div>
+      ${admin ? '<div class="bar" style="margin-top:12px"><button class="btn" id="d-def" data-ro-ok="1">Valeurs par défaut</button><span class="sp"></span><button class="btn pri" id="d-save" data-ro-ok="1">Enregistrer les droits</button></div>' : ''}</div>
+    <div class="card"><h3>Agents et identifiants Windows</h3>
+      ${UI.table([{ l: 'Agent', f: a => esc(Ref.agentNom(a)) }, { l: 'Identifiant Windows', f: a => a.identifiant ? esc(a.identifiant) : `<span class="muted">${a.matricule ? 'matricule ' + esc(a.matricule) : '—'}</span>` },
+        { l: 'Profil', f: a => a.modification ? esc(P[2].nom) : esc(P[1].nom) }], agents, { empty: 'Aucun agent.' })}
+      <p class="muted small">Identifiant et autorisation de modification : fiche de l'agent (Référentiel → Agents).</p></div>
+    ${admin ? `<div class="card"><h3>Mot de passe administrateur</h3><div class="form"><div class="fld"><label for="d-m1">Nouveau mot de passe</label><input id="d-m1" type="password" autocomplete="off" data-ro-ok="1"></div><div class="fld"><label for="d-m2">Confirmation</label><input id="d-m2" type="password" autocomplete="off" data-ro-ok="1"></div></div>
+      <div class="bar" style="margin-top:12px"><span class="sp"></span><button class="btn" id="d-mdp" data-ro-ok="1">Changer le mot de passe</button></div></div>` : ''}`;
+  if (!admin) return;
+  $('#d-def', pane).onclick = () => { const D = Droits.matrice(); $$('select[data-o]', pane).forEach(s => { s.value = D[s.dataset.o][s.dataset.p]; }); UI.toast('Valeurs par défaut affichées : « Enregistrer les droits » pour les appliquer.'); };
+  $('#d-save', pane).onclick = async () => {
+    $$('select[data-o]', pane).forEach(s => { M[s.dataset.o][s.dataset.p] = +s.value; });
+    try { await api.droitsSet(M); UI.toast('Droits enregistrés (partagés par toutes les tablettes).', 'ok'); } catch (e) { UI.toast(UI.errMsg(e), 'bad'); }
+  };
+  $('#d-mdp', pane).onclick = async () => {
+    const x = $('#d-m1', pane).value, y = $('#d-m2', pane).value;
+    if (x.length < 6) return UI.toast('Au moins 6 caractères.', 'bad');
+    if (x !== y) return UI.toast('Les deux saisies diffèrent.', 'bad');
+    try { await api.adminDefinir(x); $('#d-m1', pane).value = $('#d-m2', pane).value = ''; UI.toast('Mot de passe administrateur changé.', 'ok'); } catch (e) { UI.toast(UI.errMsg(e), 'bad'); }
+  };
 }

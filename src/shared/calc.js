@@ -186,5 +186,43 @@
     return out;
   }
 
-  return { num, dateMs, periodeAuto, profilEffectif, calcSuivi, zoneRP, ZONES, parseF12 };
+  /* Contrôle d'ambiance : critère de conformité d'un point de mesure, choisi d'après son repère.
+     - repère commençant par RG (irradiation, µSv/h) : selon le zonage RP du point
+       ZNd < 0,5 · ZS < 2,5 · ZCV < 7,5 · ZCJ < 2000
+     - repère commençant par F ou M (contamination surfacique, Bq/cm²) : alpha < 0,04 · bêta/gamma < 0,4
+     nature : 'a' (alpha) ou 'bg' (bêta/gamma, par défaut) pour la contamination. */
+  const SEUILS_IRRA = { ZND: 0.5, ZS: 2.5, ZCV: 7.5, ZCJ: 2000 };
+  const SEUILS_CONTA = { a: 0.04, bg: 0.4 };
+  const normZone = z => { const k = String(z || '').toUpperCase().replace(/[^A-Z]/g, ''); return k === 'ZNC' ? 'ZND' : k; };
+  function typeAmbiance(repere) {
+    const r = String(repere || '').trim().toUpperCase();
+    if (/^RG/.test(r)) return 'irra';
+    if (/^[FM]/.test(r)) return 'conta';
+    return null;
+  }
+  function critereAmbiance(repere, zonage, nature) {
+    const t = typeAmbiance(repere);
+    if (t === 'irra') {
+      const z = normZone(zonage), s = SEUILS_IRRA[z];
+      return s === undefined ? { type: t, seuil: null, unite: 'µSv/h', lib: zonage ? 'Pas de critère pour ' + zonage : 'Zonage à préciser' }
+        : { type: t, seuil: s, unite: 'µSv/h', lib: `< ${String(s).replace('.', ',')} µSv/h (${z === 'ZND' ? 'ZNd' : z})` };
+    }
+    if (t === 'conta') {
+      const n = nature === 'a' ? 'a' : 'bg', s = SEUILS_CONTA[n];
+      return { type: t, nature: n, seuil: s, unite: 'Bq/cm²', lib: `< ${String(s).replace('.', ',')} Bq/cm² ${n === 'a' ? 'alpha' : 'bêta/gamma'}` };
+    }
+    return { type: null, seuil: null, unite: '', lib: 'Repère sans critère (RG, F ou M attendu)' };
+  }
+  /* conformité : mesure strictement inférieure au seuil. « < x » (inférieur à la limite de détection x) ou « <LD » : conforme si x ≤ seuil */
+  function conformeAmbiance(mesure, crit) {
+    if (!crit || crit.seuil === null || crit.seuil === undefined) return null;
+    const t = String(mesure ?? '').trim();
+    if (!t) return null;
+    if (/^<\s*(LD|SD)?\s*$/i.test(t)) return true;
+    const inf = /^</.test(t), v = num(t.replace(/^[<>≤]\s*/, ''));
+    if (v === null) return null;
+    return inf ? v <= crit.seuil : v < crit.seuil;
+  }
+
+  return { num, dateMs, periodeAuto, profilEffectif, calcSuivi, zoneRP, ZONES, parseF12, typeAmbiance, critereAmbiance, conformeAmbiance, SEUILS_IRRA, SEUILS_CONTA };
 });

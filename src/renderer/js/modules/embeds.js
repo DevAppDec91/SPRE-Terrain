@@ -99,5 +99,4 @@ function futureModule(key, title, intro) {
     }
   };
 }
-App.route('ambiance', futureModule('ambiance', "Contrôle d'ambiance", "Module prévu ultérieurement : l'import du fichier Excel de contrôle d'ambiance est déjà possible (stockage et consultation dans la base partagée). Les calculs et la saisie seront ajoutés quand le format du fichier sera arrêté."));
 App.route('reflexe', futureModule('reflexe', 'Fiches réflexes', "Module prévu ultérieurement : les fiches réflexes peuvent déjà être importées depuis un fichier Excel et consultées sur la tablette. La mise en forme dédiée sera ajoutée ensuite."));

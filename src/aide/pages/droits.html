@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta name="keywords" content="droits;profil;compte Windows;identifiant;consultation;autorisation de modification;administrateur;admin;mot de passe">
+<title>Droits d'accès et mode administrateur</title><link rel="stylesheet" href="aide.css"></head>
+<body>
+<h1>Droits d'accès et mode administrateur</h1>
+<h2>Profils</h2>
+<table>
+<tr><th>Profil</th><th>Qui</th><th>Accès par défaut</th></tr>
+<tr><td>Hors liste des agents</td><td>Compte Windows absent de la liste des agents</td><td>Consultation du zonage RP, des installations et des plans.</td></tr>
+<tr><td>Agent</td><td>Compte Windows = identifiant (ou matricule) d'un agent actif</td><td>Saisie du suivi F7, du planning F12, des requalifications F11 et du contrôle d'ambiance ; consultation du reste.</td></tr>
+<tr><td>Agent autorisé à modifier</td><td>Case « Autorisation de modification » cochée dans la fiche de l'agent</td><td>Modification de tout : référentiel, zonage, matériel, configuration, mises à jour.</td></tr>
+<tr><td>Administrateur</td><td>Mode administrateur ouvert (<span class="b">🔑</span> et mot de passe)</td><td>Tout, quel que soit le compte, y compris le tableau des droits.</td></tr>
+</table>
+<p>Les onglets sans accès ne sont pas affichés. En consultation, un bandeau l'indique et les boutons de modification sont masqués. Les écritures sont aussi refusées par l'application elle-même, pas seulement par l'affichage.</p>
+<h2>Mode administrateur</h2>
+<ol>
+<li><span class="b">🔑</span> dans la barre du haut, puis saisir le mot de passe.</li>
+<li>La première fois, s'il n'existe pas encore, le mot de passe est créé (au moins 6 caractères) ; il est partagé par toutes les tablettes via la base réseau.</li>
+<li>Le mode se ferme avec <span class="b">🔑</span> ou après 30 minutes sans modification. Après 5 erreurs, la saisie est bloquée 30 secondes.</li>
+</ol>
+<p>Changer le mot de passe : Configuration &gt; Droits, en mode administrateur.</p>
+<h2>Tableau des droits</h2>
+<p>Configuration &gt; Droits présente, pour chaque onglet, le niveau de chaque profil : <b>Aucun accès</b>, <b>Consultation</b> ou <b>Saisie</b>. Il n'est modifiable qu'en mode administrateur (<span class="b">Enregistrer les droits</span>, <span class="b">Valeurs par défaut</span>) et s'applique à toutes les tablettes.</p>
+<div class="note">Mise en service : en mode administrateur, renseigner l'<b>identifiant Windows</b> de chaque agent (Agents, ou colonne « Identifiant Windows » du modèle Excel de configuration) et cocher l'autorisation de modification des responsables.</div>
+<p class="voir">Voir aussi : <a href="referentiel.html">Agents</a> · <a href="tracabilite.html">Traçabilité</a></p>
+</body></html>

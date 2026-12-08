@@ -162,7 +162,7 @@ UI.pin = (titre) => new Promise(res => {
   setTimeout(() => { const t = $('#pin-x', m.body); if (t) t.focus(); }, 50);
 });
 /* Historique d'une ligne (ou d'une table) */
-UI.LIB_TABLES = { agents: 'Agents', groupes: 'Groupes', installations: 'Installations', emissaires: 'Émissaires', balises: 'Balises', types_surveillance: 'Types de surveillance', suivi: 'Suivi (F7)', requalifs: 'Requalifications (F11)', zonage: 'Zonage', params: 'Paramètres' };
+UI.LIB_TABLES = { agents: 'Agents', groupes: 'Groupes', installations: 'Installations', emissaires: 'Émissaires', balises: 'Balises', types_surveillance: 'Types de surveillance', suivi: 'Suivi (F7)', requalifs: 'Requalifications (F11)', zonage: 'Zonage', params: 'Paramètres', materiels: 'Matériel de mesure', ambiance: "Contrôle d'ambiance" };
 UI.histoTable = (L) => !L.length ? '<div class="empty">Aucune entrée.</div>' : `<div class="tbl-wrap" style="max-height:60vh"><table class="t"><thead><tr><th>Date</th><th>Action</th><th>Données</th><th>Opérateur</th><th>Poste</th><th>Motif</th><th>Détail</th></tr></thead><tbody>${L.map(h => {
   const keys = Object.keys(Object.assign({}, h.avant || {}, h.apres || {}));
   const det = keys.slice(0, 12).map(k => `<div class="small"><b>${esc(k)}</b> : ${h.avant && k in h.avant ? `<span class="muted">${esc(JSON.stringify(h.avant[k])).slice(0, 120)}</span> → ` : ''}${h.apres && k in h.apres ? esc(JSON.stringify(h.apres[k])).slice(0, 160) : ''}</div>`).join('') + (keys.length > 12 ? `<div class="small muted">… ${keys.length - 12} autre(s) champ(s)</div>` : '');
@@ -216,3 +216,5 @@ const Ref = {
   },
   tableOf(c) { return c && c.kind === 'balise' ? 'balises' : 'emissaires'; }
 };
+/* message d'une erreur renvoyée par le processus principal, sans le préfixe technique d'Electron */
+UI.errMsg = e => String((e && e.message) || e || '').replace(/^Error invoking remote method '[^']+': (Error: )?/, '');

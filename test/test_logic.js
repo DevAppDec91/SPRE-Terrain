@@ -241,6 +241,25 @@ Il existe 1 interface sur le système :
   ok(localisationRequise("Les commandes de l'environnement réseau ont besoin de l'autorisation d'accéder à la localisation pour obtenir les informations WLAN.") && localisationRequise('Network shell commands need location permission to access WLAN information.') && !localisationRequise('SSID 1 : einstein'), 'netsh : refus lié à la localisation (Windows 11 24H2) détecté');
   { const W = require('../src/main/wifi'); const w = new W.Wifi({}); ok(W.SSID_DEFAUT === 'maxwell-ng' && w.target === 'maxwell-ng', 'WiFi : réseau cible par défaut maxwell-ng'); }
   ok(parseProfiles('Profils utilisateurs\n    Profil Tous les utilisateurs : einstein\n    All User Profile : maison\n').join() === 'einstein,maison', 'netsh profils');
+  // ---- contrôle d'ambiance : critères et conformité
+  {
+    const t = (r, z, n, m) => { const c = Calc.critereAmbiance(r, z, n); return [c.seuil, Calc.conformeAmbiance(m, c)]; };
+    ok(JSON.stringify(t('RG1', 'ZNd', 0, '0,4')) === '[0.5,true]' && t('RG1', 'ZNd', 0, '0,5')[1] === false, 'ambiance : RG en ZNd < 0,5 µSv/h (strict)');
+    ok(t('RG2', 'ZS', 0, '2,4')[0] === 2.5 && t('rg3', 'ZCV', 0, '8')[1] === false && t('RG4', 'ZCJ', 0, '1999')[1] === true, 'ambiance : ZS 2,5 · ZCV 7,5 · ZCJ 2000');
+    ok(t('F1', '', 'a', '0,03')[0] === 0.04 && t('M2', '', 'bg', '0,5')[1] === false && t('F3', 'ZS', undefined, '0,39')[0] === 0.4, 'ambiance : F/M alpha 0,04 · bêta/gamma 0,4 (défaut)');
+    ok(t('F1', '', 'a', '<0,02')[1] === true && t('F1', '', 'bg', '<LD')[1] === true && t('F1', '', 'a', '<0,05')[1] === false, 'ambiance : valeurs « < LD »');
+    ok(t('X1', 'ZS', 0, '1')[1] === null && t('RG1', '', 0, '1')[1] === null && t('RG1', 'ZS', 0, '')[1] === null, 'ambiance : sans critère ou sans mesure → indéterminé');
+  }
+  // ---- droits par profil
+  {
+    const D = require('../src/shared/droits'); const M = D.matrice();
+    ok(D.niveau(M, 'visiteur', 'zonage') === 1 && D.niveau(M, 'visiteur', 'installations') === 1 && D.niveau(M, 'visiteur', 'suivi') === 0, 'droits : hors liste = consultation zonage et installations');
+    ok(D.peutEcrire(M, 'agent', 'suivi') && !D.peutEcrire(M, 'agent', 'installations') && !D.peutEcrire(M, 'visiteur', 'zonage'), 'droits : agent saisit le suivi, pas le référentiel');
+    ok(D.peutEcrire(M, 'modif', 'agents') && D.peutEcrire(M, 'admin', 'materiels') && D.peutEcrire(M, 'agent', 'imports', { module: 'planning_f12' }), 'droits : autorisation de modification et admin');
+    const M2 = D.matrice({ suivi: { agent: 1 }, zonage: { visiteur: 7 } });
+    ok(!D.peutEcrire(M2, 'agent', 'suivi') === false && D.niveau(M2, 'agent', 'suivi') === 1 && D.niveau(M2, 'visiteur', 'zonage') === 1, 'droits : tableau enregistré appliqué, valeurs invalides ignorées');
+    ok(D.ongletsParam('droits') === null && D.ongletsParam('admin_mdp') === null && D.ongletsParam('strategie_data')[0] === 'strategie', 'droits : paramètres réservés à l\'administrateur');
+  }
   // ---- aide : sommaire complet, liens internes valides, pages de l'aide contextuelle existantes
   {
     const aide = require('../tools/build_aide');
