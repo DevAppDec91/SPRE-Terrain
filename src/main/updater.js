@@ -162,22 +162,25 @@ async function shaOf(fetchFn, info) {
 function canWrite(dir) {
   try { const t = path.join(dir, '.spre_ecriture'); fs.writeFileSync(t, 'ok'); fs.unlinkSync(t); return true; } catch (e) { return false; }
 }
+const PAUSE = n => `"%SYS%\\PING.EXE" -n ${n} 127.0.0.1 >nul`;   // attente d'environ n-1 secondes
 function installScript({ pid, exe, resources, newAsar, restore, marqueur, controles = 60 }) {   // controles : nb de vérifications du marqueur (≈ 2 s chacune)
   const q = s => '"' + s + '"';
   const asar = path.win32.join(resources, 'app.asar'), bak = path.win32.join(resources, 'app.asar.bak');   // script Windows
   return [
     '@echo off', 'chcp 65001 >nul', 'setlocal',
     'rem Mise à jour SPRE Terrain : attend la fermeture de l\'application, remplace resources\\app.asar puis relance',
+    // commandes Windows appelées par leur chemin complet (un autre « find » du PATH, celui de Git par exemple, ne doit pas être pris)
+    'set "SYS=%SystemRoot%\\System32"',
     'set N=0',
     ':attente',
-    `tasklist /FI "PID eq ${pid}" 2>nul | find " ${pid} " >nul`,
-    'if not errorlevel 1 (', '  set /a N+=1', '  if %N% GEQ 60 goto copie', '  ping -n 2 127.0.0.1 >nul', '  goto attente', ')',
+    `"%SYS%\\tasklist.exe" /NH /FI "PID eq ${pid}" 2>nul | "%SYS%\\findstr.exe" /C:" ${pid} " >nul`,
+    'if not errorlevel 1 (', '  set /a N+=1', '  if %N% GEQ 60 goto copie', '  ' + PAUSE(2), '  goto attente', ')',
     ':copie',
     restore ? 'rem retour à la version précédente' : `copy /y ${q(asar)} ${q(bak)} >nul`,
     'set M=0',
     ':remplace',
     `copy /y ${q(restore ? bak : newAsar)} ${q(asar)} >nul`,
-    'if errorlevel 1 (', '  set /a M+=1', '  if %M% GEQ 30 goto echec', '  ping -n 2 127.0.0.1 >nul', '  goto remplace', ')',
+    'if errorlevel 1 (', '  set /a M+=1', '  if %M% GEQ 30 goto echec', '  ' + PAUSE(2), '  goto remplace', ')',
     restore ? '' : `del /q ${q(newAsar)} >nul 2>&1`,
     marqueur ? `del /q ${q(marqueur)} >nul 2>&1` : '',
     `start "" ${q(exe)}`,
@@ -185,12 +188,12 @@ function installScript({ pid, exe, resources, newAsar, restore, marqueur, contro
     ...(marqueur && !restore ? [
       'set W=0',
       ':controle',
-      'ping -n 3 127.0.0.1 >nul',
+      PAUSE(3),
       `if exist ${q(marqueur)} goto fin`,
       'set /a W+=1',
       `if %W% LSS ${controles} goto controle`,
-      `taskkill /F /IM ${q(path.win32.basename(exe))} >nul 2>&1`,
-      'ping -n 3 127.0.0.1 >nul',
+      `"%SYS%\\taskkill.exe" /F /IM ${q(path.win32.basename(exe))} >nul 2>&1`,
+      PAUSE(3),
       `copy /y ${q(bak)} ${q(asar)} >nul`,
       `start "" ${q(exe)}`] : []),
     'goto fin',
@@ -202,6 +205,16 @@ function installScript({ pid, exe, resources, newAsar, restore, marqueur, contro
   ].filter(l => l !== '').join('\r\n') + '\r\n';
 }
 
+/* Lancement du script sans aucune fenêtre.
+   Un processus « détaché » n'a pas de console : chaque commande du script (tasklist, findstr, ping…) en ouvrait alors
+   une nouvelle, visible et impossible à fermer. On lance donc un cmd.exe à console cachée (non détaché) qui démarre
+   aussitôt le script avec « start /b » : le script partage cette console cachée et, lancé par un petit-fils, sort du
+   groupe de processus de l'application (libuv : JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK) ; il survit donc à sa fermeture. */
+function lanceur(script) {
+  return { cmd: 'cmd.exe', args: ['/d', '/c', `start "" /b "%SystemRoot%\\System32\\cmd.exe" /d /c "${script}"`],
+    opts: { stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true } };
+}
+
 /* Signature fournie à part, selon la source */
 async function sigOf(fetchFn, info) {
   try {
@@ -210,4 +223,4 @@ async function sigOf(fetchFn, info) {
   } catch (e) { /* absente */ }
   return null;
 }
-module.exports = { verifier, signer, nomSig, sigOf, CLE_PUBLIQUE, cmpVer, zipEntries, zipRead, asarPackage, prepare, checkGithub, checkDir, fetchTo, shaOf, canWrite, installScript, RE_ZIP, REPO };
+module.exports = { verifier, signer, nomSig, sigOf, CLE_PUBLIQUE, cmpVer, zipEntries, zipRead, asarPackage, prepare, checkGithub, checkDir, fetchTo, shaOf, canWrite, installScript, lanceur, RE_ZIP, REPO };

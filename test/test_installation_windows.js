@@ -62,6 +62,19 @@ function executer(e, opts) {
     executer(e, { pid: 999999, restore: true, marqueur: null });
     ok(lire(e.asar) === 'PRECEDENTE', 'retour à la version précédente depuis app.asar.bak');
   }
-  console.log(fail ? `✗ ${fail} échec(s)` : `✓ ${n} vérifications réussies (installation Windows)`);
+  // 4) lancement réel comme dans l'application : console cachée, le script doit survivre à la fermeture du processus lanceur
+  {
+    const e = preparer('lanceur', true);
+    const script = path.join(e.dir, 'maj lanceur.cmd');   // espace dans le chemin, comme dans un profil Windows
+    fs.writeFileSync(script, M.installScript({ pid: 999999, exe: e.exe, resources: e.res, newAsar: e.neuf, marqueur: e.marqueur, controles: 5 }));
+    const code = `const l = require(${JSON.stringify(require.resolve('../src/main/updater'))}).lanceur(${JSON.stringify(script)});
+      require('child_process').spawn(l.cmd, l.args, l.opts).unref(); setTimeout(() => process.exit(0), 200);`;
+    const r = spawnSync(process.execPath, ['-e', code], { stdio: 'inherit', timeout: 20000 });
+    ok(r.status === 0, 'lanceur : le processus de l\'application se ferme aussitôt');
+    ok(await attendre(() => lire(e.asar) === 'NOUVELLE', 30000), 'lanceur : la mise à jour s\'installe après la fermeture de l\'application');
+    ok(await attendre(() => lignes(e.lance) === 1), 'lanceur : application relancée');
+    ok(await attendre(() => !fs.existsSync(script), 30000), 'lanceur : script terminé et effacé');
+  }
+  console.log(fail ?`✗ ${fail} échec(s)` : `✓ ${n} vérifications réussies (installation Windows)`);
   process.exit(fail ? 1 : 0);
 })();

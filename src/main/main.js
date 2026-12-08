@@ -432,7 +432,8 @@ function lancerScript(opts) {
   if (!base.ecriture) return { ok: false, msg: `Le dossier du programme (${base.dossierProgramme}) n'est pas modifiable par cet utilisateur : copier app.asar à la main ou demander les droits.` };
   const script = path.join(app.getPath('temp'), 'spre_terrain_maj_' + Date.now() + '.cmd');
   fs.writeFileSync(script, maj.installScript(Object.assign({ pid: process.pid, exe: process.execPath, resources: process.resourcesPath, marqueur: MARQUEUR }, opts)));
-  require('child_process').spawn('cmd.exe', ['/d', '/c', script], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  const l = maj.lanceur(script);
+  require('child_process').spawn(l.cmd, l.args, l.opts).unref();
   setTimeout(() => app.quit(), 300);
   return { ok: true };
 }
