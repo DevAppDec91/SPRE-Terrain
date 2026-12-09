@@ -258,15 +258,19 @@ Il existe 1 interface sur le système :
     ok(f.seuil === 0.04 && Calc.conformeAmbiance('', f, '<Sd α') === true && Calc.conformeAmbiance('1', c, 'Bq/cm²') === null, 'ambiance : < Sd α/β conforme, unité incohérente indéterminée');
     ok(Calc.uniteDefaut('rg4') === 'µSv/h' && Calc.uniteDefaut('M2') === 'Bq/cm²', 'ambiance : unité par défaut selon le repère');
   }
-  // ---- droits par profil
+  // ---- droits : profils et table de visibilité
   {
-    const D = require('../src/shared/droits'); const M = D.matrice();
-    ok(D.niveau(M, 'visiteur', 'zonage') === 1 && D.niveau(M, 'visiteur', 'installations') === 1 && D.niveau(M, 'visiteur', 'suivi') === 0, 'droits : hors liste = consultation zonage et installations');
-    ok(D.peutEcrire(M, 'agent', 'suivi') && !D.peutEcrire(M, 'agent', 'installations') && !D.peutEcrire(M, 'visiteur', 'zonage'), 'droits : agent saisit le suivi, pas le référentiel');
-    ok(D.peutEcrire(M, 'modif', 'agents') && D.peutEcrire(M, 'admin', 'materiels') && D.peutEcrire(M, 'agent', 'imports', { module: 'planning_f12' }), 'droits : autorisation de modification et admin');
-    const M2 = D.matrice({ suivi: { agent: 1 }, zonage: { visiteur: 7 } });
-    ok(!D.peutEcrire(M2, 'agent', 'suivi') === false && D.niveau(M2, 'agent', 'suivi') === 1 && D.niveau(M2, 'visiteur', 'zonage') === 1, 'droits : tableau enregistré appliqué, valeurs invalides ignorées');
-    ok(D.ongletsParam('droits') === null && D.ongletsParam('admin_mdp') === null && D.ongletsParam('strategie_data')[0] === 'strategie', 'droits : paramètres réservés à l\'administrateur');
+    const D = require('../src/shared/droits'); const V = D.visibilite();
+    ok(D.niveau(V, 'visiteur', 'zonage') === 1 && D.niveau(V, 'visiteur', 'installations') === 1 && D.niveau(V, 'visiteur', 'suivi') === 0, 'droits : hors liste = consultation zonage et installations');
+    ok(D.niveau(V, 'saisie', 'suivi') === 2 && D.niveau(V, 'lecture', 'suivi') === 1 && D.niveau(V, 'saisie', 'zonage') === 2 && D.niveau(V, 'lecture', 'outils') === 1, 'droits : saisie écrit, lecture seule consulte');
+    ok(D.niveau(V, 'saisie', 'config') === 0 && D.niveau(V, 'lecture', 'config') === 0 && D.niveau(V, 'admin', 'config') === 2, 'droits : Configuration réservée à l\'administrateur');
+    ok(D.peutEcrire(V, 'saisie', 'ambiance') && !D.peutEcrire(V, 'lecture', 'ambiance') && !D.peutEcrire(V, 'saisie', 'agents') && !D.peutEcrire(V, 'saisie', 'materiels') && D.peutEcrire(V, 'admin', 'agents'), 'droits : tables du référentiel réservées à l\'administrateur');
+    const V2 = D.visibilite({ zonage: { saisie: false }, 'outils.rca': { lecture: false }, x: { saisie: 1 } });
+    ok(D.niveau(V2, 'saisie', 'zonage') === 0 && !D.peutEcrire(V2, 'saisie', 'zonage') && D.masques(V2, 'lecture', 'outils').length === 1 && D.masques(V2, 'saisie', 'outils').length === 0, 'droits : onglet ou élément masqué par la table de visibilité');
+    ok(D.profilAgent({ modification: 1 }) === 'admin' && D.profilAgent({}) === 'saisie' && D.profilAgent({ profil: 'lecture' }) === 'lecture' && D.profilAgent(null) === 'visiteur', 'droits : profil des agents (anciennes fiches comprises)');
+    ok(D.ongletsParam('visibilite') === null && D.ongletsParam('admin_mdp') === null && D.ongletsParam('strategie_data')[0] === 'strategie', 'droits : paramètres réservés à l\'administrateur');
+    const outilsPage = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'js', 'modules', 'embeds.js'), 'utf8');
+    ok(D.OUTILS_RP.every(([k]) => outilsPage.includes(`['${k}', `)), 'droits : chaque outil de la page Outils figure dans la table de visibilité');
   }
   // ---- aide : sommaire complet, liens internes valides, pages de l'aide contextuelle existantes
   {

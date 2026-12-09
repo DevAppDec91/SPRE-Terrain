@@ -1,18 +1,19 @@
 <!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta http-equiv="X-UA-Compatible" content="IE=edge">
-<meta name="keywords" content="droits;profil;compte Windows;identifiant;consultation;autorisation de modification;administrateur;admin;mot de passe">
+<meta name="keywords" content="droits;profil;saisie;lecture seule;visibilité;compte Windows;identifiant;consultation;administrateur;admin;mot de passe">
 <title>Droits d'accès et mode administrateur</title><link rel="stylesheet" href="aide.css"></head>
 <body>
 <h1>Droits d'accès et mode administrateur</h1>
 <h2>Profils</h2>
+<p>Chaque agent a un <b>profil</b> (Configuration &gt; Agents et droits, ou colonne « Profil » du modèle Excel) :</p>
 <table>
-<tr><th>Profil</th><th>Qui</th><th>Accès par défaut</th></tr>
-<tr><td>Hors liste des agents</td><td>Compte Windows absent de la liste des agents</td><td>Consultation du zonage RP, des installations et des plans.</td></tr>
-<tr><td>Agent</td><td>Compte Windows = identifiant (ou matricule) d'un agent actif</td><td>Saisie du suivi F7, du planning F12, des requalifications F11 et du contrôle d'ambiance ; consultation du reste.</td></tr>
-<tr><td>Agent autorisé à modifier</td><td>Case « Autorisation de modification » cochée dans la fiche de l'agent</td><td>Modification de tout : référentiel, zonage, matériel, configuration, mises à jour.</td></tr>
-<tr><td>Administrateur</td><td>Mode administrateur ouvert (<span class="b">🔑</span> et mot de passe)</td><td>Tout, quel que soit le compte, y compris le tableau des droits.</td></tr>
+<tr><th>Profil</th><th>Droits</th></tr>
+<tr><td>Saisie</td><td>Consulte et modifie les onglets qui lui sont visibles.</td></tr>
+<tr><td>Lecture seule</td><td>Consulte seulement les onglets qui lui sont visibles.</td></tr>
+<tr><td>Administrateur</td><td>Tout, y compris l'onglet <b>Configuration</b> (agents et droits, visibilité, groupes, matériel de mesure, types de surveillance, base, WiFi, mises à jour…), réservé à ce profil.</td></tr>
+<tr><td><i>Hors liste des agents</i></td><td>Compte Windows inconnu : consultation des onglets visibles « hors liste » (par défaut : zonage RP, installations, plans).</td></tr>
 </table>
-<p>Les onglets sans accès ne sont pas affichés. En consultation, un bandeau l'indique et les boutons de modification sont masqués. Les écritures sont aussi refusées par l'application elle-même, pas seulement par l'affichage.</p>
+<p>L'agent est reconnu par son <b>identifiant Windows</b> (à défaut son matricule). Les onglets masqués n'apparaissent pas ; en consultation, un bandeau l'indique et les boutons de modification sont masqués. Les écritures non autorisées sont aussi refusées par l'application elle-même.</p>
 <h2>Mode administrateur</h2>
 <ol>
 <li><span class="b">🔑</span> dans la barre du haut, puis saisir le mot de passe.</li>
@@ -20,10 +21,10 @@
 <li>Le mode se ferme avec <span class="b">🔑</span> ou après 30 minutes sans modification. Après 5 erreurs, la saisie est bloquée 30 secondes.</li>
 </ol>
 <p>Changer le mot de passe : Configuration &gt; Droits, en mode administrateur.</p>
-<h2>Tableau des droits</h2>
-<p>Configuration &gt; Droits présente, pour chaque onglet, le niveau de chaque profil : <b>Aucun accès</b>, <b>Consultation</b> ou <b>Saisie</b>. Il n'est modifiable qu'en mode administrateur (<span class="b">Enregistrer les droits</span>, <span class="b">Valeurs par défaut</span>) et s'applique à toutes les tablettes.</p>
-<h2>Import / export des agents et des droits</h2>
-<p>Configuration &gt; Droits : <span class="b">Exporter les agents et les droits (Excel)</span> produit un classeur avec les feuilles « Agents » (format du modèle de configuration, avec identifiant Windows et autorisation de modification) et « Droits » (un niveau par onglet et par profil). <span class="b">Importer les agents et les droits (Excel)</span> relit ce classeur : les agents sont créés ou mis à jour (clé : matricule) ; le tableau des droits n'est remplacé qu'en mode administrateur.</p>
-<div class="note">Mise en service : en mode administrateur, renseigner l'<b>identifiant Windows</b> de chaque agent (Agents, ou colonne « Identifiant Windows » du modèle Excel de configuration) et cocher l'autorisation de modification des responsables.</div>
+<h2>Visibilité</h2>
+<p>Configuration &gt; <span class="b">Visibilité</span> : table des onglets et de chaque élément qu'ils contiennent (sous-onglets, outils, boutons d'import, d'export, PDF…), avec une colonne par profil (Hors liste, Lecture seule, Saisie). Décocher un onglet le masque avec tous ses éléments ; décocher un élément le retire de la page. <span class="b">Enregistrer la visibilité</span> l'applique à toutes les tablettes ; <span class="b">Valeurs par défaut</span> rétablit l'affichage d'origine.</p>
+<h2>Import / export des agents et de la visibilité</h2>
+<p>Configuration &gt; Agents et droits : <span class="b">Exporter les agents et la visibilité (Excel)</span> produit les feuilles « Agents » (avec identifiant Windows et profil) et « Visibilité ». <span class="b">Importer les agents et la visibilité (Excel)</span> relit ce classeur (agents reconnus par leur matricule).</p>
+<div class="note">Mise en service : en mode administrateur, renseigner l'<b>identifiant Windows</b> et le <b>profil</b> de chaque agent (Configuration &gt; Agents et droits, ou modèle Excel).</div>
 <p class="voir">Voir aussi : <a href="referentiel.html">Agents</a> · <a href="tracabilite.html">Traçabilité</a></p>
 </body></html>

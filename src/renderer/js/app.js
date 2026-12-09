@@ -10,7 +10,7 @@ const App = {
     const c = this.cur || { name: 'home', params: {} }, t = (c.params || {}).tab;
     const P = { home: 'accueil', ambiance: 'ambiance', suivi: 'suivi', planning: 'planning', plans: 'plans', requalifs: 'requalif', zonage: 'zonage', strategie: 'strategie', outils: 'outils',
       agents: 'referentiel', installations: 'referentiel', groupes: 'referentiel', types: 'referentiel' };
-    if (c.name === 'config') return { base: 'synchro', wifi: 'wifi', maj: 'maj', histo: 'tracabilite', droits: 'droits', materiel: 'ambiance' }[t] || 'configuration';
+    if (c.name === 'config') return { base: 'synchro', wifi: 'wifi', maj: 'maj', histo: 'tracabilite', agents: 'droits', visibilite: 'droits', materiel: 'ambiance', groupes: 'referentiel', types: 'referentiel' }[t] || 'configuration';
     return P[c.name] || 'index';
   },
   async aide(page) {
@@ -40,8 +40,10 @@ const App = {
     };
     $('#b-aide').onclick = () => this.aide();
     document.addEventListener('keydown', e => { if (e.key === 'F1') { e.preventDefault(); this.aide(); } });
-    $('#st-wifi').onclick = () => this.go('config', { tab: 'wifi' });
-    $('#st-db').onclick = () => this.go('config', { tab: 'base' });
+    // pastilles d'état : réglages pour l'administrateur, simple information pour les autres profils
+    const etat = (el, tab, titre) => () => this.niveau('config') ? this.go('config', { tab }) : UI.info(titre, `<p>${esc($(el).title || $(el).textContent)}</p>`);
+    $('#st-wifi').onclick = etat('#st-wifi', 'wifi', 'WiFi');
+    $('#st-db').onclick = etat('#st-db', 'base', 'Base de données');
     $('#b-ident').onclick = () => this.infoIdentite();
     $('#b-admin').onclick = () => this.basculerAdmin();
     api.on('droits', d => this.majDroits(d));
@@ -63,30 +65,32 @@ const App = {
   },
 
   /* ---------- Identité (compte Windows) et droits ---------- */
-  droits: { profil: 'visiteur', matrice: Droits.matrice(), compte: '' },
+  droits: { profil: 'visiteur', visibilite: Droits.visibilite(), compte: '' },
   operatorName() { const a = this.droits.agent; return a ? Ref.agentNom(a) : ''; },
   operatorId() { return (this.droits.agent || {}).id || ''; },
   async fillOperators() { try { this.majDroits(await api.droits()); } catch (e) {} },
-  ongletDe(name, params = {}) {
-    if (name === 'config') return { maj: 'maj', materiel: 'materiel', inst: 'installations', types: 'types' }[params.tab] || 'config';
-    return Droits.ROUTES[name] || null;
-  },
-  niveau(name, params) { const o = this.ongletDe(name, params); return o ? Droits.niveau(this.droits.matrice, this.droits.profil, o) : 2; },
-  peut(onglet) { return Droits.niveau(this.droits.matrice, this.droits.profil, onglet) >= 2; },
+  ongletDe(name) { return Droits.ROUTES[name] || null; },
+  niveau(name, params) { const o = this.ongletDe(name, params); return o ? Droits.niveau(this.droits.visibilite, this.droits.profil, o) : 2; },
+  peut(onglet) { return Droits.niveau(this.droits.visibilite, this.droits.profil, onglet) >= 2; },
+  /* élément d'un onglet visible pour le profil (table de visibilité) ; ex. App.voit('outils', 'rca') */
+  voit(onglet, el) { return Droits.visible(this.droits.visibilite, this.droits.profil, el ? onglet + '.' + el : onglet); },
   majDroits(d, force) {
-    const avant = JSON.stringify([this.droits.profil, this.droits.matrice]);
+    const avant = JSON.stringify([this.droits.profil, this.droits.visibilite]);
     this.droits = d;
     const b = $('#b-ident'), nom = this.operatorName();
     b.textContent = d.admin ? '🔑 ' + (nom || 'Administrateur') : nom ? '👤 ' + nom : '👁 Consultation';
     b.className = 'op-sel' + (d.admin ? ' admin' : d.profil === 'visiteur' ? ' visiteur' : '');
     $('#b-admin').classList.toggle('on', !!d.admin);
     $('#b-admin').title = d.admin ? 'Quitter le mode administrateur' : 'Mode administrateur';
-    if (this.cur && (force || (avant !== JSON.stringify([d.profil, d.matrice]) && !this.dirty && !this.modalOpen))) {
+    if (this.cur && (force || (avant !== JSON.stringify([d.profil, d.visibilite]) && !this.dirty && !this.modalOpen))) {
       if (this.niveau(this.cur.name, this.cur.params) === 0) this.home(); else this.render();
     }
   },
   lectureSeule() {
     if (!this.cur || this._ro_en_cours) return;
+    // éléments masqués par la table de visibilité (onglet affiché)
+    const og = this.ongletDe(this.cur.name);
+    if (og) for (const sel of Droits.masques(this.droits.visibilite, this.droits.profil, og)) $$(sel, $('#view')).forEach(e => { if (e.style.display !== 'none') { e.style.display = 'none'; e.dataset.visMasque = 1; } });
     const ro = this.niveau(this.cur.name, this.cur.params) === 1;
     document.body.classList.toggle('ro', ro);
     if (!ro) return;
@@ -98,9 +102,9 @@ const App = {
   },
   infoIdentite() {
     const d = this.droits, P = Droits.PROFILS.find(p => p.id === d.profil) || {};
-    const lignes = Object.entries(Droits.ONGLETS).map(([o, x]) => { const n = Droits.niveau(d.matrice, d.profil, o); return `<tr><td>${esc(x[0])}</td><td class="${n === 2 ? 'ok' : n ? '' : 'muted'}">${Droits.NIVEAUX[n]}</td></tr>`; }).join('');
+    const lignes = Droits.ONGLETS.map(o => { const n = Droits.niveau(d.visibilite, d.profil, o.id); return `<tr><td>${esc(o.lib)}</td><td class="${n === 2 ? 'ok' : n ? '' : 'muted'}">${Droits.NIVEAUX[n]}</td></tr>`; }).join('');
     UI.info('Opérateur et droits', `<p>Compte Windows : <b>${esc(d.compte || '?')}</b><br>Agent : <b>${esc(this.operatorName() || 'aucun (compte absent de la liste des agents)')}</b><br>Profil : <b>${esc(P.nom || d.profil)}</b>${d.admin ? ` jusqu'à ${new Date(d.adminJusqua).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} (prolongé à chaque modification)` : ''}</p>
-      ${d.profil === 'visiteur' ? `<p class="muted">Pour saisir des données, un administrateur doit renseigner l'identifiant Windows « ${esc(d.compte)} » dans la fiche de l'agent (Agents).</p>` : ''}
+      ${d.profil === 'visiteur' ? `<p class="muted">Pour saisir des données, un administrateur doit renseigner l'identifiant Windows « ${esc(d.compte)} » dans la fiche de l'agent (Configuration → Agents et droits).</p>` : ''}
       <table class="tbl"><thead><tr><th>Onglet</th><th>Accès</th></tr></thead><tbody>${lignes}</tbody></table>`);
   },
   rafraichirDroits() { setTimeout(async () => this.majDroits(await api.droits(), true), 60); },

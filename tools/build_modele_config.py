@@ -26,6 +26,7 @@ LISTES = {
     'Liquide': ['Eau', 'Soude'],
     'Type de balise': ['AEROSOL BG', 'AEROSOL A', 'GAZ', 'IRRADIATION GAMMA', 'IRRADIATION NEUTRON', 'IODE', 'TRITIUM', 'CONTAMINATION', 'AUTRE'],
     'OUI / NON': ['OUI', 'NON'],
+    "Profil d'agent": ['Saisie', 'Lecture seule', 'Administrateur'],
 }
 
 FEUILLES = [
@@ -80,8 +81,8 @@ FEUILLES = [
         ('Installations (séparées par ;)', 36, None, "Noms d'installations séparés par ;"),
         ('Groupes (séparés par ;)', 30, None, "Noms de groupes d'installations séparés par ;"),
         ('Identifiant Windows', 18, None, "Compte de session Windows de l'agent : il identifie l'opérateur sur la tablette."),
-        ('Autorisation de modification', 14, 'Oui / Non', 'Oui = modification du référentiel, du zonage et de la configuration. Vide = inchangé (Non pour un nouvel agent).')],
-     [['EXEMPLE CURIE', 'Marie', 'A0001', 'Technicienne RP', 'Oui', 'EXEMPLE OSIRIS', '', 'mc000001', 'Non']]),
+        ('Profil (Saisie / Lecture seule / Administrateur)', 18, "Profil d'agent", 'Saisie : consulte et modifie les onglets visibles. Lecture seule : consulte. Administrateur : tout, y compris la Configuration. Vide = inchangé (Saisie pour un nouvel agent).')],
+     [['EXEMPLE CURIE', 'Marie', 'A0001', 'Technicienne RP', 'Oui', 'EXEMPLE OSIRIS', '', 'mc000001', 'Saisie']]),
     ("Groupes", [
         ('Nom du groupe *', 26, None, None), ('Installations (séparées par ;)', 44, None, None), ('Commentaire', 36, None, None)],
      [['EXEMPLE Réacteurs', 'EXEMPLE OSIRIS', '']]),

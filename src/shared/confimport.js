@@ -11,6 +11,9 @@
      ponctuation conservée (« 6---1I » et « 6--1I » sont deux voies différentes) */
   const NK = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
   const T = v => v === null || v === undefined ? '' : String(v).trim();
+  /* profil d'agent : Saisie / Lecture seule / Administrateur (ancienne colonne « Autorisation de modification » : Oui → Administrateur, Non → Saisie) */
+  const UI_PROFIL = v => { const t = T(v).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (/^(admin|administrateur|oui|o|x|1)$/.test(t)) return 'admin'; if (/^(saisie|non|n|0)$/.test(t)) return 'saisie'; if (/^(lecture|lecture seule|consultation)$/.test(t)) return 'lecture'; return null; };
   const num = v => { if (v === null || v === undefined || v === '') return null; const x = typeof v === 'number' ? v : parseFloat(String(v).replace(/\s/g, '').replace(',', '.')); return isFinite(x) ? x : null; };
   const isEx = v => /^exemple\b/i.test(T(v));
 
@@ -26,7 +29,7 @@
       ['numero', 'N° de série'], ['emplacement', 'Emplacement (local)'], ['commentaire', 'Commentaire']],
       extra: [['coefficient', 'Coefficient (ancien champ)', ['Coefficient']]] },   // ancien modèle (v1) : encore lu à l'import
     moyens: { nom: 'Moyens de surveillance', cols: [['inst', 'Installation *'], ['element', 'Élément *'], ['kind', "Type d'élément *"], ['moyen', 'Moyen de surveillance *'], ['suivi', 'Remplir la fiche de suivi'], ['appareil', 'Appareil / n° de série'], ['compteur', 'Type de compteur'], ['debit_th', 'Débit théorique (m³/h)'], ['tolerance', 'Tolérance volume (%)'], ['liquide', 'Liquide'], ['mise_service', 'Mise en service']] },
-    agents: { nom: 'Agents', cols: [['nom', 'Nom *'], ['prenom', 'Prénom *'], ['matricule', 'Matricule *'], ['fonction', 'Fonction'], ['actif', 'Actif'], ['installations', 'Installations (séparées par ;)'], ['groupes', 'Groupes (séparés par ;)'], ['identifiant', 'Identifiant Windows'], ['modification', 'Autorisation de modification']] },
+    agents: { nom: 'Agents', cols: [['nom', 'Nom *'], ['prenom', 'Prénom *'], ['matricule', 'Matricule *'], ['fonction', 'Fonction'], ['actif', 'Actif'], ['installations', 'Installations (séparées par ;)'], ['groupes', 'Groupes (séparés par ;)'], ['identifiant', 'Identifiant Windows'], ['profil', 'Profil (Saisie / Lecture seule / Administrateur)', ['Profil', 'Autorisation de modification']]] },
     groupes: { nom: 'Groupes', cols: [['nom', 'Nom du groupe *'], ['installations', 'Installations (séparées par ;)'], ['commentaire', 'Commentaire']] }
   };
 
@@ -161,7 +164,7 @@
       const o = { id: cur ? cur.id : uuid(), nom: T(r.nom), prenom: T(r.prenom), matricule: mat };
       put(o, 'fonction', T(r.fonction));
       put(o, 'identifiant', T(r.identifiant));
-      const md = yes(r.modification); if (md !== null) o.modification = md ? 1 : 0;
+      const pf = T(r.profil); if (pf) { const z = UI_PROFIL(pf); if (z) o.profil = z; else errors.push(`Agents, ligne ${r._ligne} : profil « ${pf} » (Saisie, Lecture seule ou Administrateur)`); }
       const a = yes(r.actif); if (a !== null) o.actif = a ? 1 : 0; else if (isNew) o.actif = 1;
       if (T(r.installations)) o.installations = list(r.installations).map(n => instId(n, 'Agents', r._ligne)).filter(Boolean);
       if (T(r.groupes)) o.groupes = list(r.groupes).map(n => { const g = grp.get(NK(n)); if (!g) E('Agents', r._ligne, `groupe « ${n} » inconnu.`); return g ? g.id : null; }).filter(Boolean);
@@ -189,7 +192,7 @@
       { name: 'Émissaires', rows: [H('emissaires'), ...data.emis.map(e => [instNom(e.installation_id), e.nom, e.classement || '', e.commentaire || ''])] },
       { name: 'Balises', rows: [H('balises'), ...data.balises.map(b => SHEETS.balises.cols.map(([k]) => k === 'inst' ? instNom(b.installation_id) : (b[k] ?? '')))] },
       { name: 'Moyens de surveillance', rows: [H('moyens'), ...moy] },
-      { name: 'Agents', rows: [H('agents'), ...data.agents.map(a => [a.nom, a.prenom, a.matricule, a.fonction || '', a.actif === 0 || a.actif === false ? 'Non' : 'Oui', (a.installations || []).map(instNom).filter(Boolean).join(' ; '), (a.groupes || []).map(id => (data.groupes.find(g => g.id === id) || {}).nom).filter(Boolean).join(' ; '), a.identifiant || '', a.modification ? 'Oui' : 'Non'])] },
+      { name: 'Agents', rows: [H('agents'), ...data.agents.map(a => [a.nom, a.prenom, a.matricule, a.fonction || '', a.actif === 0 || a.actif === false ? 'Non' : 'Oui', (a.installations || []).map(instNom).filter(Boolean).join(' ; '), (a.groupes || []).map(id => (data.groupes.find(g => g.id === id) || {}).nom).filter(Boolean).join(' ; '), a.identifiant || '', ({ saisie: 'Saisie', lecture: 'Lecture seule', admin: 'Administrateur' })[a.profil || (a.modification ? 'admin' : 'saisie')]])] },
       { name: 'Groupes', rows: [H('groupes'), ...data.groupes.map(g => [g.nom, (g.installations || []).map(instNom).filter(Boolean).join(' ; '), g.commentaire || ''])] }
     ];
   }

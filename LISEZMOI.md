@@ -73,12 +73,11 @@ Electron est figé (45.6.0) parce que la mise à jour intégrée ne remplace que
 - Quand deux tablettes ont modifié la même ligne hors réseau, la plus récente l'emporte et l'autre version est **conservée dans l'historique** (conflit signalé).
 - La récupération périodique ne relit le fichier réseau que s'il a changé (date et taille), ce qui allège le partage.
 
-## Opérateur, droits et mode administrateur (1.9.0)
+## Opérateur et mode administrateur (1.9.0, profils revus en 1.12.0)
 
-- **Opérateur = compte Windows** : l'agent dont l'*identifiant Windows* (à défaut le matricule) correspond au compte de session est l'opérateur ; il n'y a plus de liste de choix ni de code PIN.
-- **Profils** : hors liste des agents → consultation (zonage RP, installations, plans) ; agent → saisie des données de terrain (F7, F12, F11, contrôle d'ambiance) ; agent avec la case **« Autorisation de modification »** → modification du référentiel, du zonage, du matériel et de la configuration ; **mode administrateur** (bouton 🔑, mot de passe partagé, fermé après 30 min sans modification) → tout.
-- **Configuration → Droits** : tableau des droits de chaque onglet pour chaque profil (aucun accès / consultation / saisie), modifiable en mode administrateur et partagé par la base réseau. Les droits sont appliqués par le processus principal (une écriture non autorisée est refusée), l'interface masque en plus les onglets et boutons non autorisés.
-- **Mise en service** : au premier lancement de la 1.9.0, tous les comptes sont en consultation tant que l'identifiant Windows des agents n'est pas renseigné. Ouvrir le mode administrateur (🔑 : le premier mot de passe est créé à ce moment), puis renseigner les identifiants (Agents, ou colonne « Identifiant Windows » du modèle Excel).
+- **Opérateur = compte Windows** : l'agent dont l'identifiant Windows (à défaut le matricule) correspond au compte de session ; pas de liste de choix ni de code PIN.
+- **Mode administrateur** (bouton 🔑, mot de passe partagé, fermé après 30 min sans modification) : tous les droits, quel que soit le compte.
+- **Mise en service** : ouvrir le mode administrateur (le premier mot de passe est créé à ce moment), puis renseigner l'identifiant Windows et le profil des agents.
 
 ## Contrôle d'ambiance (1.9.0)
 

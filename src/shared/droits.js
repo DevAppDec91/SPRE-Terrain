@@ -1,82 +1,101 @@
-/* Droits d'accès par onglet et par profil (partagé entre le processus principal, qui les applique, et l'interface).
-   Profils :
-   - visiteur : compte Windows absent de la liste des agents → consultation (zonage RP, installations, plans)
-   - agent    : compte Windows présent dans la liste des agents → saisie des données de terrain
-   - modif    : agent avec la case « Autorisation de modification » → modification du référentiel et de la configuration
-   - admin    : mode administrateur (mot de passe) → tout, quel que soit le compte
-   Niveaux : 0 = pas d'accès (tuile masquée), 1 = consultation, 2 = saisie / modification. */
+/* Droits d'accès (partagé entre le processus principal, qui les applique, et l'interface).
+   Profil de l'agent (fiche agent, Configuration → Agents et droits) :
+   - saisie  : consulte et modifie les onglets visibles
+   - lecture : consulte seulement les onglets visibles
+   - admin   : tout, y compris l'onglet Configuration (agents, droits, groupes, matériel, types, base, mises à jour…)
+   Compte Windows absent de la liste des agents : « visiteur » (consultation des onglets visibles pour lui).
+   Le mode administrateur (mot de passe) donne le profil admin quel que soit le compte.
+   Visibilité : table (Configuration → Visibilité) qui indique, pour chaque profil, les onglets et les éléments de chaque
+   onglet affichés. Niveau d'un onglet : 0 = masqué, 1 = consultation, 2 = saisie. */
 (function (root) {
   'use strict';
   const PROFILS = [
     { id: 'visiteur', nom: 'Hors liste des agents' },
-    { id: 'agent', nom: 'Agent' },
-    { id: 'modif', nom: 'Agent autorisé à modifier' },
+    { id: 'lecture', nom: 'Lecture seule' },
+    { id: 'saisie', nom: 'Saisie' },
     { id: 'admin', nom: 'Administrateur' }
   ];
-  const NIVEAUX = ['Aucun accès', 'Consultation', 'Saisie'];
-  /* onglet : [libellé, visiteur, agent, modif] (admin = 2 partout) */
-  const ONGLETS = {
-    suivi:        ['Suivi des émissaires (F7)', 0, 2, 2],
-    planning:     ['Planning des prélèvements (F12)', 0, 2, 2],
-    plans:        ['Plans', 1, 1, 2],
-    requalifs:    ['Requalification barboteurs (F11)', 0, 2, 2],
-    ambiance:     ["Contrôle d'ambiance", 0, 2, 2],
-    reflexe:      ['Fiches réflexes', 0, 1, 2],
-    zonage:       ['Zonage RP', 1, 1, 2],
-    strategie:    ['Stratégie de mesure / MIARO', 0, 1, 2],
-    outils:       ['Outils radioprotection', 0, 1, 1],
-    installations:['Installations, émissaires, balises', 1, 1, 2],
-    agents:       ['Agents et groupes', 0, 1, 2],
-    types:        ['Types de surveillance', 0, 1, 2],
-    materiel:     ['Matériel de mesure', 0, 1, 2],
-    config:       ['Configuration (poste, base, WiFi…)', 0, 1, 2],
-    maj:          ["Mise à jour de l'application", 0, 0, 2]
-  };
-  const IDX = { visiteur: 1, agent: 2, modif: 3 };
-
-  /* matrice par défaut, éventuellement corrigée par celle enregistrée (paramètre partagé « droits ») */
-  function matrice(enregistree) {
-    const m = {};
-    for (const [o, d] of Object.entries(ONGLETS)) {
-      m[o] = { admin: 2 };
-      for (const p of ['visiteur', 'agent', 'modif']) {
-        const v = enregistree && enregistree[o] && enregistree[o][p];
-        m[o][p] = v === 0 || v === 1 || v === 2 ? v : d[IDX[p]];
+  const PROFILS_AGENT = PROFILS.filter(p => p.id !== 'visiteur');
+  const NIVEAUX = ['Masqué', 'Consultation', 'Saisie'];
+  /* outils radioprotection (clés des modules : mêmes que la page Outils) */
+  const OUTILS_RP = [['dpui', 'Radionucléides'], ['activite', 'Activité et décroissance'], ['labo', 'Débits de dose en laboratoire'], ['parcours', 'Parcours des particules'],
+    ['rca', 'RCA et LDCA'], ['volumique', "Activité volumique d'un local"], ['interne', 'Exposition interne'], ['radon', 'Dose radon'], ['rejets', 'Rejets à la cheminée'],
+    ['t-dos', 'Débit de dose (source ponctuelle)'], ['t-sur', 'Activité surfacique'], ['t-gf', 'Gamma'], ['methodes', 'Méthodes et références'], ['params', 'Paramètres']];
+  /* onglets et éléments : [clé, libellé, sélecteurs des éléments dans la page] ; admin : onglet réservé à l'administrateur */
+  const ONGLETS = [
+    { id: 'suivi', lib: 'Suivi des émissaires et balises (F7)', el: [
+      ['balises', 'Fiches des balises', '#s-emis optgroup[label="Balises"]'], ['import', 'Importer une fiche F7 (Excel)', '#b-imp'],
+      ['planning', 'Générer le planning, planning F12', '#b-plan, #b-plan12'], ['editions', 'Export Excel et PDF', '#b-xl, #b-pdf']] },
+    { id: 'planning', lib: 'Planning des prélèvements (F12)', el: [
+      ['import', 'Importer le calendrier F12', '#pl-imp'], ['envoi', 'Envoyer vers les fiches de suivi', '#pl-go'], ['editions', 'Export Excel et PDF', '#pl-xl, #pl-pdf']] },
+    { id: 'plans', lib: 'Plans', el: [] },
+    { id: 'requalifs', lib: 'Requalification barboteurs (F11)', el: [['pdf', 'PDF', '#b-pdf'], ['historique', 'Historique', '#b-histo']] },
+    { id: 'ambiance', lib: "Contrôle d'ambiance", el: [
+      ['points', 'Points de contrôle des installations', '#a-pts'], ['excel', 'Import / export Excel', '#a-xl, #a-imp, #f-imp, #f-xl'], ['pdf', 'PDF', '#f-pdf'], ['historique', 'Historique', '#f-hist']] },
+    { id: 'reflexe', lib: 'Fiches réflexes', el: [] },
+    { id: 'zonage', lib: 'Zonage RP', el: [['import', 'Importer Excel', '#b-imp'], ['editions', 'Export Excel et PDF', '#b-xl, #b-pdf']] },
+    { id: 'strategie', lib: 'Stratégie de mesure / MIARO', el: [
+      ['strat', 'Stratégie de mesure', '.frame-bar [data-t=strat]'], ['donnees', 'Appareils et rendements MIARO', '.frame-bar [data-t=donnees]'], ['miaro', 'MIARO Contamination', '.frame-bar [data-t=miaro]']] },
+    { id: 'outils', lib: 'Outils radioprotection', el: OUTILS_RP.map(([k, l]) => [k, l, `.tile[data-t="${k}"], .frame-bar [data-t="${k}"]`]) },
+    { id: 'installations', lib: 'Installations, émissaires, balises', el: [
+      ['emis', 'Émissaires', '.tabs [data-t=emis]'], ['bal', 'Balises', '.tabs [data-t=bal]'], ['plans', 'Plans', '.tabs [data-t=plans]'], ['excel', 'Export Excel', '#b-xl']] },
+    { id: 'config', lib: 'Configuration (agents et droits, groupes, matériel, types, base, WiFi, mises à jour…)', admin: true, el: [] }
+  ];
+  const PAR_ID = Object.fromEntries(ONGLETS.map(o => [o.id, o]));
+  /* visibilité par défaut : hors liste → zonage, installations, plans ; lecture et saisie → tout */
+  const VIS_VISITEUR = ['zonage', 'installations', 'plans'];
+  function cles() { const L = []; for (const o of ONGLETS) { if (o.admin) continue; L.push(o.id); for (const e of o.el) L.push(o.id + '.' + e[0]); } return L; }
+  function visibilite(enregistree) {
+    const v = {};
+    for (const k of cles()) {
+      const o = k.split('.')[0], e = enregistree && enregistree[k];
+      v[k] = {};
+      for (const p of ['visiteur', 'lecture', 'saisie']) {
+        const d = p === 'visiteur' ? VIS_VISITEUR.includes(o) : true;
+        v[k][p] = e && typeof e[p] === 'boolean' ? e[p] : d;
       }
     }
-    return m;
+    return v;
   }
-  function niveau(m, profil, onglet) {
+  const visible = (vis, profil, cle) => profil === 'admin' || !!(vis[cle] && vis[cle][profil]);
+  function niveau(vis, profil, onglet) {
     if (profil === 'admin') return 2;
-    const o = m[onglet]; return o ? (o[profil] || 0) : 0;
+    const o = PAR_ID[onglet]; if (!o || o.admin) return 0;
+    if (!visible(vis, profil, onglet)) return 0;
+    return profil === 'saisie' ? 2 : 1;
   }
+  /* éléments masqués d'un onglet pour un profil : sélecteurs à cacher dans la page */
+  function masques(vis, profil, onglet) {
+    const o = PAR_ID[onglet]; if (!o || profil === 'admin') return [];
+    return o.el.filter(e => !visible(vis, profil, onglet + '.' + e[0])).map(e => e[2]);
+  }
+  /* profil d'un agent (anciennes fiches : case « autorisation de modification » → admin, sinon saisie) */
+  const profilAgent = a => !a ? 'visiteur' : ['saisie', 'lecture', 'admin'].includes(a.profil) ? a.profil : a.modification ? 'admin' : 'saisie';
 
   /* routes de l'interface → onglet */
   const ROUTES = { suivi: 'suivi', planning: 'planning', plans: 'plans', requalifs: 'requalifs', requalif: 'requalifs', ambiance: 'ambiance', reflexe: 'reflexe',
     zonage: 'zonage', strategie: 'strategie', outils: 'outils', installations: 'installations', installation: 'installations',
-    agents: 'agents', groupes: 'agents', types: 'types', config: 'config' };
+    agents: 'config', groupes: 'config', types: 'config', config: 'config' };
   /* tables de la base → onglets autorisés à les modifier (l'un d'eux en saisie suffit) */
   const TABLES = {
     suivi: ['suivi', 'planning'], requalifs: ['requalifs'], ambiance: ['ambiance'], ambiance_points: ['ambiance'], zonage: ['zonage'],
     installations: ['installations'], emissaires: ['installations'], balises: ['installations'],
-    agents: ['agents'], groupes: ['agents'], types_surveillance: ['types'], materiels: ['materiel']
+    agents: ['config'], groupes: ['config'], types_surveillance: ['config'], materiels: ['config']
   };
-  /* imports (fichiers Excel conservés) : selon le module */
   const IMPORTS = { planning_f12: ['planning'], ambiance: ['ambiance'], reflexe: ['reflexe'] };
-  /* paramètres partagés */
   function ongletsParam(cle) {
-    if (cle === 'droits' || /^admin/.test(cle)) return null;            // réservé à l'administrateur
+    if (cle === 'droits' || cle === 'visibilite' || /^admin/.test(cle)) return null;   // réservé à l'administrateur
     if (/strategie|miaro/i.test(cle)) return ['strategie'];
     return ['config'];
   }
-  function peutEcrire(m, profil, table, obj) {
+  function peutEcrire(vis, profil, table, obj) {
     if (profil === 'admin') return true;
     let o = TABLES[table];
     if (table === 'imports') o = IMPORTS[(obj && obj.module) || ''] || ['config'];
     if (!o) return false;
-    return o.some(x => niveau(m, profil, x) >= 2);
+    return o.some(x => niveau(vis, profil, x) >= 2);
   }
 
-  const api = { PROFILS, NIVEAUX, ONGLETS, ROUTES, TABLES, matrice, niveau, peutEcrire, ongletsParam };
+  const api = { PROFILS, PROFILS_AGENT, NIVEAUX, ONGLETS, OUTILS_RP, ROUTES, TABLES, cles, visibilite, visible, niveau, masques, profilAgent, peutEcrire, ongletsParam };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Droits = api;
 })(this);

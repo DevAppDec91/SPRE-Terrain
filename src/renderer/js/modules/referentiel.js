@@ -73,16 +73,16 @@ App.route('agents', crudPage({
     { l: 'Nom', f: r => `<b>${esc((r.nom || '').toUpperCase())}</b>` }, { l: 'Prénom', k: 'prenom' }, { l: 'Matricule', k: 'matricule' }, { l: 'Fonction', k: 'fonction' },
     { l: 'Affectations (installations / ▣ groupes)', f: affect },
     { l: 'Identifiant Windows', f: r => esc(r.identifiant || '') },
-    { l: 'Modification', f: r => r.modification ? '<span class="badge b-ok">Autorisée</span>' : '' },
+    { l: 'Profil', f: r => { const p = Droits.profilAgent(r); return `<span class="badge ${p === 'admin' ? 'b-warn' : p === 'saisie' ? 'b-ok' : ''}">${esc((Droits.PROFILS.find(x => x.id === p) || {}).nom || p)}</span>`; } },
     { l: 'Actif', f: r => r.actif === 0 || r.actif === false ? '<span class="badge b-mut">Non</span>' : '<span class="badge b-ok">Oui</span>' }
   ],
-  prepare: r => Object.assign({ actif: true }, r, { actif: r.actif === undefined || r.actif === null ? true : !!r.actif, modification: !!r.modification }),
+  prepare: r => Object.assign({ actif: true }, r, { actif: r.actif === undefined || r.actif === null ? true : !!r.actif, profil: Droits.profilAgent(r) }),
   afterSave: async () => App.fillOperators(),
   fields: () => [
     { k: 'nom', l: 'Nom', req: true }, { k: 'prenom', l: 'Prénom', req: true }, { k: 'matricule', l: 'Matricule', req: true }, { k: 'fonction', l: 'Fonction' },
     { k: 'identifiant', l: 'Identifiant Windows (compte de session)', hint: "Compte ouvert sur la tablette (ex. ab123456). À défaut, le matricule est comparé au compte." },
     { k: 'actif', l: 'Agent actif', t: 'check' },
-    { k: 'modification', l: 'Autorisation de modification (référentiel, configuration, zonage…)', t: 'check' },
+    { k: 'profil', l: 'Profil', t: 'seg', opts: Droits.PROFILS_AGENT.map(p => ({ v: p.id, l: p.nom })), hint: 'Saisie : consulte et modifie les onglets visibles · Lecture seule : consulte · Administrateur : tout, y compris la Configuration' },
     { k: 'installations', l: 'Installations affectées', t: 'multi', opts: instOpts() },
     { k: 'groupes', l: "Groupes d'installations affectés", t: 'multi', opts: Ref.groupes.map(g => ({ v: g.id, l: g.nom })) }
   ]

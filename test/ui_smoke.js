@@ -16,6 +16,7 @@ const errors = [];
   win.on('pageerror', e => errors.push('pageerror: ' + e.message));
   await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.setFullScreen(false); w.setSize(1280, 800); });
   const shot = async n => { await win.waitForTimeout(400); await win.screenshot({ path: path.join(OUT, n + '.png') }); };
+  const cfgTab = async t => { await win.click('#b-home'); await win.click('[data-go=config]'); await win.click(`.tabs button[data-t=${t}]`); };
   const mockOpen = f => app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }); }, f);
   await app.evaluate(({ dialog, shell }, out) => { dialog.showSaveDialog = async (w, o) => ({ canceled: false, filePath: out + '/' + String((o && o.defaultPath) || 'x').split(/[\\/]/).pop() }); shell.openPath = async () => ''; }, OUT);
   await win.waitForSelector('.tile');
@@ -66,7 +67,7 @@ const errors = [];
   console.log('calques Illustrator :', (await win.$$eval('.modal .svl-item', l => l.map(x => x.textContent.trim()))).join(' | '));
   await win.click('.modal .btn.pri'); await win.waitForSelector('.svl-stage svg'); await win.click('.modal [data-x]');
   // agent
-  await win.click('#b-home'); await win.click('[data-go=agents]'); await win.click('#b-new');
+  await cfgTab('agents'); await win.click('#cfg-ag #b-new');
   await win.fill('.modal [data-k=nom]', 'Curie'); await win.fill('.modal [data-k=prenom]', 'Marie'); await win.fill('.modal [data-k=matricule]', 'A001');
   await win.click('.modal [data-k=installations] >> text=OSIRIS');
   await win.click('.modal .btn.pri'); await win.waitForTimeout(400);
@@ -191,7 +192,7 @@ const errors = [];
   if (!fa || !/Plans/.test(h1)) throw new Error('aide contextuelle des plans non affichée');
   await shot('27_aide'); await win.click('.modal .btn.pri');
   // matériel de mesure
-  await win.click('#b-home'); await win.click('[data-go=config][data-p*=materiel]'); await win.waitForSelector('#m-new');
+  await cfgTab('materiel'); await win.waitForSelector('#m-new');
   await win.click('#m-new'); await win.fill('.modal [data-k=designation]', 'DG5'); await win.fill('.modal [data-k=numero_serie]', 'IR-001'); await win.fill('.modal [data-k=date_validite]', '2030-01-01'); await win.fill('.modal [data-k=ld_gamma]', '0,05');
   if (!await win.isHidden('.modal [data-fld=ld_alpha]')) throw new Error('LD alpha affichée pour un appareil d\'irradiation');
   await win.click('.modal .btn.pri'); await win.waitForTimeout(400);
@@ -241,7 +242,7 @@ const errors = [];
   console.log('un contrôle en cours par installation :', regle);
   // import / export Excel : matériel de mesure puis tableau des contrôles d'ambiance (aller-retour)
   const auj = await win.evaluate(() => UI.today());
-  await win.click('#b-home'); await win.click('[data-go=config][data-p*=materiel]'); await win.click('#m-exp'); await win.waitForTimeout(600);
+  await cfgTab('materiel'); await win.click('#m-exp'); await win.waitForTimeout(600);
   await mockOpen(path.join(OUT, 'Materiel_de_mesure_' + auj + '.xlsx')); await win.click('#m-imp'); await win.waitForSelector('.modal >> text=mise(s) à jour');
   const txtMat = await win.textContent('.modal p'); console.log('import matériel :', txtMat.trim());
   if (!/0 création\(s\), 3 mise\(s\) à jour/.test(txtMat)) throw new Error('aller-retour Excel du matériel : ' + txtMat);
@@ -255,13 +256,23 @@ const errors = [];
   if (apres !== 'valide:4') throw new Error('contrôle après réimport : ' + apres);
   if (regle !== 'refusé / accepté') throw new Error('règle par installation : ' + regle);
   // droits : tableau (admin) puis retour au profil hors liste
-  await win.click('#b-home'); await win.click('[data-go=config]'); await win.click('.tabs button[data-t=droits]'); await win.waitForSelector('#d-save'); await shot('30_droits');
+  // visibilité : l'outil « RCA et LDCA » masqué pour le profil Saisie ; export agents + visibilité
+  await cfgTab('visibilite'); await win.waitForSelector('#v-save');
+  await win.uncheck('[data-c="outils.rca"][data-p=saisie]'); await win.click('#v-save'); await win.waitForTimeout(400); await shot('30_visibilite');
+  await cfgTab('agents'); await win.click('#d-exp'); await win.waitForTimeout(500); await shot('30b_agents_droits');
   await win.click('#b-admin'); await win.click('.modal .btn.pri'); await win.waitForSelector('#b-ident:not(.admin)');
   await win.click('#b-home'); await win.waitForTimeout(300);
-  if (!/CURIE/.test(await win.textContent('#b-ident')) || !await win.$('[data-go=suivi]') || await win.$('[data-go=config][data-p*=maj]')) throw new Error('profil agent attendu après le mode administrateur');
+  if (!/CURIE/.test(await win.textContent('#b-ident')) || !await win.$('[data-go=suivi]') || await win.$('[data-go=config]')) throw new Error('profil Saisie attendu après le mode administrateur (sans Configuration)');
+  await win.click('[data-go=outils]'); await win.waitForSelector('.tile[data-t=dpui]'); await win.waitForTimeout(300);
+  if (await win.isVisible('.tile[data-t=rca]')) throw new Error('outil masqué par la table de visibilité encore affiché');
   const refusVal = await win.evaluate(async () => { const a = (await api.list('ambiance'))[0]; return api.save('ambiance', { id: a.id, local: 'modifié' }).then(() => 'accepté', e => String(e.message)); });
   if (!/validé/.test(refusVal)) throw new Error('modification d\'un contrôle validé non refusée : ' + refusVal);
-  await win.click('[data-go=config]'); await win.click('.tabs button[data-t=droits]'); await win.click('#d-exp'); await win.waitForTimeout(500);
+  // profil Lecture seule : consultation du contrôle d'ambiance
+  await win.evaluate(async () => { await api.adminConnexion('motdepasse1'); const a = (await api.list('agents'))[0]; await api.save('agents', { id: a.id, profil: 'lecture' }); await api.adminDeconnexion(); });
+  await win.evaluate(() => App.fillOperators()); await win.click('#b-home'); await win.click('[data-go=ambiance]'); await win.waitForSelector('.ro-bandeau');
+  if (await win.isVisible('#a-new') || await win.isVisible('#a-imp')) throw new Error('profil Lecture seule : boutons de modification visibles');
+  const refusL = await win.evaluate(() => api.save('ambiance_points', { repere: 'X' }).then(() => 'accepté', e => 'refusé'));
+  if (refusL !== 'refusé') throw new Error('profil Lecture seule : écriture acceptée');
   // l'agent retiré de la liste (compte inconnu) : consultation seulement
   await win.evaluate(async () => { await api.adminConnexion('motdepasse1'); const a = (await api.list('agents'))[0]; await api.save('agents', { id: a.id, identifiant: 'autre' }); await api.adminDeconnexion(); });
   await win.evaluate(() => App.fillOperators()); await win.waitForSelector('#b-ident.visiteur');

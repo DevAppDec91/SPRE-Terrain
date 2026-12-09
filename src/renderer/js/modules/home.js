@@ -30,15 +30,11 @@ App.route('home', {
       </div>
       <h2 class="sec">Référentiel</h2>
       <div class="tiles">
-        ${T('agents', '👥', 'Agents', 'Nom, prénom, matricule, affectations', '--c2', nb.agents)}
         ${T('installations', '🏭', 'Installations', 'Émissaires, surveillances, plans, balises (coefficient, EIP/AIP)', '--c1', nb.inst)}
-        ${T('groupes', '🧩', "Groupes d'installations", 'Regroupements pour les affectations', '--c6', nb.groupes)}
-        ${T('config', '📏', 'Matériel de mesure', 'Appareils : n° de série, validité, limites de détection', '--c4', '', { tab: 'materiel' })}
-        ${T('types', '📋', 'Types de surveillance', 'PIAFF, barboteurs, aérosol, gaz, radon, irradiation…', '--c3', nb.types)}
       </div>
       <h2 class="sec">Système</h2>
       <div class="tiles">
-        ${T('config', '⚙️', 'Configuration', 'Installations, émissaires, balises, surveillances, base réseau, WiFi, clavier', '--c6', '')}
+        ${T('config', '⚙️', 'Configuration', 'Agents et droits, visibilité, groupes, matériel de mesure, types de surveillance, base, WiFi (administrateur)', '--c6', nb.agents + ' agent(s)')}
         ${T('config', '⬆️', 'Mise à jour', App.majDispo ? 'Version ' + App.majDispo + ' disponible : installer' : 'Version installée : ' + App.version, App.majDispo ? '--c1' : '--c6', App.majDispo ? 'Nouvelle version' : '', { tab: 'maj' })}
         ${T('aide', '❓', 'Aide', "Mode d'emploi de l'application (touche F1 ou bouton ? sur chaque écran)", '--c6', '')}
         ${T('config', '🔄', 'Synchronisation', d.lastSync ? 'Dernière : ' + UI.dateTime(d.lastSync) : 'Jamais synchronisée', '--c6', d.mode === 'reseau' ? 'Réseau' : 'Local', { tab: 'base' })}

@@ -13,7 +13,7 @@ const crypto = require('crypto');
 /* Schéma : colonnes métier de chaque table (les colonnes id, updated_at, deleted, origin sont communes).
    json : colonnes contenant des objets / tableaux (sérialisés en texte). */
 const SCHEMA = {
-  agents:        { cols: ['nom', 'prenom', 'matricule', 'installations', 'groupes', 'fonction', 'actif', 'pin_hash', 'identifiant', 'modification'], json: ['installations', 'groupes'] },
+  agents:        { cols: ['nom', 'prenom', 'matricule', 'installations', 'groupes', 'fonction', 'actif', 'pin_hash', 'identifiant', 'modification', 'profil'], json: ['installations', 'groupes'] },
   groupes:       { cols: ['nom', 'installations', 'commentaire'], json: ['installations'] },
   installations: { cols: ['nom', 'inb', 'batiment', 'rep_plans', 'classement', 'commentaire'], json: [] },
   emissaires:    { cols: ['installation_id', 'nom', 'repere', 'classement', 'surveillances', 'commentaire', 'suivi'], json: ['surveillances'] },
