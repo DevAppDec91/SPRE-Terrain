@@ -1,7 +1,7 @@
 {
   "name": "spre-terrain",
   "productName": "SPRE Terrain",
-  "version": "1.10.1",
+  "version": "1.10.2",
   "description": "Application tablette SPRE : suivi émissaires, requalification barboteurs, zonage, stratégie de mesure, outils radioprotection",
   "main": "src/main/main.js",
   "author": {
@@ -62,7 +62,7 @@
         }
       ],
       "icon": "build/icon.ico",
-      "signAndEditExecutable": true
+      "signAndEditExecutable": false
     },
     "executableName": "SPRE_Terrain",
     "copyright": "© 2026 decmike91",
@@ -70,13 +70,7 @@
       "fr",
       "en-US"
     ],
-    "compression": "maximum",
-    "electronFuses": {
-      "runAsNode": false,
-      "enableNodeOptionsEnvironmentVariable": false,
-      "enableNodeCliInspectArguments": false,
-      "onlyLoadAppFromAsar": true
-    }
+    "compression": "maximum"
   },
   "repository": {
     "type": "git",
