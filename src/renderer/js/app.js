@@ -147,7 +147,12 @@ const App = {
   back() { if (!this.stack.length) return this.home(); if (window.VKBD) VKBD.hide(); this.cur = this.stack.pop(); this.dirty = false; this.render(); },
   home() { this.stack = []; this.cur = null; this.go('home'); },
 
+  /* minuterie et action de sortie propres à la page affichée (ex. enregistrement automatique) : arrêtées / exécutée au changement de page */
+  pageTimer(fn, ms) { clearInterval(this._pageTimer); this._pageTimer = setInterval(fn, ms); },
+  avantQuitter(fn) { this._avantQuitter = fn; },
   async render() {
+    clearInterval(this._pageTimer); this._pageTimer = null;
+    if (this._avantQuitter) { const f = this._avantQuitter; this._avantQuitter = null; try { await f(); } catch (e) { console.error(e); } }
     const r = this.routes[this.cur.name], main = $('#view');
     main.className = r.full ? 'full' : '';
     this.dirty = false;

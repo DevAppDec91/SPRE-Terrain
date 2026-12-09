@@ -1,177 +1,355 @@
-/* Contrôle d'ambiance : fiches de points de mesure (irradiation RG, contamination F / M)
-   Colonnes : repère · mesure · zonage RP · zone attenante · critère de conformité (automatique) · conformité (automatique) · observation */
+/* Contrôle d'ambiance : contrôles mensuels d'une installation (points de mesure irradiation RG, contamination F / M)
+   - en-tête : installation, mois et année, local, agents (le premier = agent reconnu qui débute le contrôle, + 2 autres), appareils
+   - tableau : repère · mesure (pavé numérique + unité) · zonage RP · zone attenante · critère (automatique) · conformité (automatique) · observation
+   - cycle : « Nouveau contrôle » (si le dernier est validé) → « Enregistrer » (+ automatique toutes les 10 min) → « Valider » (clôturé)
+   - points de contrôle de chaque installation : importés d'Excel (colonne Installation) et repris dans chaque nouveau contrôle */
 'use strict';
-const AMB_ZONES = [{ v: 'ZNd', l: 'ZNd' }, { v: 'ZS', l: 'ZS' }, { v: 'ZCV', l: 'ZCV' }, { v: 'ZCJ', l: 'ZCJ' }];
+const AMB_ZONES = ['ZNd', 'ZS', 'ZCV', 'ZCJ'];
 const AMB_COLS = ['Repère point de mesure', 'Mesure', 'Zonage radioprotection', 'Zone attenante (oui/non)', 'Critère de conformité', 'Conformité (oui/non)', 'Observation'];
+const AMB_AUTO_MS = 10 * 60 * 1000;
+const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+const moisLib = m => { const x = /^(\d{4})-(\d{2})$/.exec(m || ''); return x ? MOIS[+x[2] - 1] + ' ' + x[1] : '—'; };
 
 function ambCalc(l) {
-  const c = Calc.critereAmbiance(l.repere, l.zonage, l.nature);
-  return { c, ok: Calc.conformeAmbiance(l.mesure, c) };
+  const unite = l.unite || Calc.uniteDefaut(l.repere);
+  const c = Calc.critereAmbiance(l.repere, l.zonage, Calc.natureAmbiance(unite, l.nature));
+  return { c, unite, ok: Calc.conformeAmbiance(l.mesure, c, unite) };
 }
 const ambOui = v => v === true || /^(o|oui|y|yes|1|x)$/i.test(String(v ?? '').trim());
+const ambMesureTxt = l => { const u = l.unite || Calc.uniteDefaut(l.repere); return /^<Sd/.test(u) ? u.replace('<Sd', '< Sd') + (String(l.mesure ?? '').trim() ? ' (' + l.mesure + ')' : '') : String(l.mesure ?? '').trim() ? `${l.mesure} ${u}`.trim() : ''; };
 function ambBilan(f) {
   const L = (f.lignes || []).filter(l => String(l.repere || '').trim());
   const R = L.map(ambCalc);
-  return { n: L.length, nc: R.filter(r => r.ok === false).length, inc: R.filter(r => r.ok === null).length };
+  return { n: L.length, nc: R.filter(r => r.ok === false).length, inc: R.filter(r => r.ok === null).length, vides: L.filter(l => !ambMesureTxt(l)).length };
 }
 const ldf = x => x === null || x === undefined || x === '' ? '—' : UI.fmt(+x, 4);
 function matLib(m) { return m ? `${m.designation || 'Appareil'}${m.numero_serie ? ' n° ' + m.numero_serie : ''}` : ''; }
 function matPerime(m, date) { return m && m.date_validite && m.date_validite < (date || UI.today()); }
+const ambAgents = f => (f.agents || []).map(id => Ref.agentNom(Ref.agentOf(id))).filter(Boolean);
+const ambDernier = L => L.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.updated_at || '').localeCompare(String(a.updated_at || '')))[0];
+const statutBadge = f => f.statut === 'valide' ? '<span class="badge b-ok">Validé</span>' : '<span class="badge b-warn">En cours</span>';
 
 App.route('ambiance', {
-  title: p => p.id ? "Contrôle d'ambiance · fiche" : "Contrôle d'ambiance",
+  title: p => p.id ? "Contrôle d'ambiance · " + (p.id === 'new' ? 'nouveau contrôle' : 'contrôle') : "Contrôle d'ambiance",
   sub: 'Irradiation (repères RG) et contamination (repères F, M) : critère et conformité calculés',
   async render(v, p) {
     if (p.id) return ficheAmbiance(v, p.id === 'new' ? null : await api.get('ambiance', p.id));
-    const [fiches, mats] = await Promise.all([api.list('ambiance'), api.list('materiels')]);
-    fiches.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const [fiches, mats, pts] = await Promise.all([api.list('ambiance'), api.list('materiels'), api.list('ambiance_points')]);
+    fiches.sort((a, b) => String(b.mois || '').localeCompare(String(a.mois || '')) || String(b.date || '').localeCompare(String(a.date || '')));
+    const dernier = ambDernier(fiches), enCours = dernier && dernier.statut !== 'valide';
     v.innerHTML = `<div class="wrap"><div class="bar">
         <select id="a-inst" data-kb="none" style="max-width:320px"><option value="">Toutes les installations</option>${Ref.inst.map(i => `<option value="${esc(i.id)}" ${p.inst === i.id ? 'selected' : ''}>${esc(i.nom)}</option>`).join('')}</select>
-        <span class="sp"></span><button class="btn pri" id="a-new">＋ Nouvelle fiche</button></div><div id="a-lst"></div></div>`;
+        <span class="sp"></span><button class="btn" id="a-pts" data-ro-ok="1">Points de contrôle (${pts.length})</button>
+        ${enCours ? `<button class="btn pri" id="a-rep" data-ro-ok="1">Reprendre le contrôle en cours</button>` : ''}
+        <button class="btn ${enCours ? '' : 'pri'}" id="a-new" ${enCours ? 'disabled title="Le dernier contrôle doit être validé avant d\'en débuter un nouveau."' : ''}>＋ Nouveau contrôle</button></div>
+      ${enCours ? `<p class="muted small" style="margin-top:0">Contrôle en cours : ${esc((Ref.instOf(dernier.installation_id) || {}).nom || 'installation à choisir')} · ${esc(moisLib(dernier.mois))}. « Nouveau contrôle » sera disponible après sa validation.</p>` : ''}
+      <div id="a-lst"></div></div>`;
     const paint = () => {
       const inst = $('#a-inst', v).value;
       const L = fiches.filter(f => !inst || f.installation_id === inst);
       $('#a-lst', v).innerHTML = UI.table([
-        { l: 'Date', f: f => UI.date(f.date) }, { l: 'Installation', f: f => esc((Ref.instOf(f.installation_id) || {}).nom || '—') }, { l: 'Local / lieu', k: 'local' },
-        { l: 'Opérateur', k: 'operateur' },
+        { l: 'Mois', f: f => esc(moisLib(f.mois)) }, { l: 'Installation', f: f => esc((Ref.instOf(f.installation_id) || {}).nom || '—') }, { l: 'Local / lieu', k: 'local' },
+        { l: 'Agents', f: f => esc(ambAgents(f).join(', ') || f.operateur || '') },
         { l: 'Matériel', f: f => [f.materiel_irra, f.materiel_conta].map(id => mats.find(m => m.id === id)).filter(Boolean).map(m => esc(matLib(m))).join('<br>') },
         { l: 'Points', n: 1, f: f => ambBilan(f).n },
-        { l: 'Conformité', f: f => { const b = ambBilan(f); return b.nc ? `<span class="badge b-bad">${b.nc} non conforme(s)</span>` : b.n ? '<span class="badge b-ok">Conforme</span>' : '—'; } }
-      ], L, { click: true, empty: fiches.length ? 'Aucune fiche pour cette installation.' : 'Aucune fiche : « ＋ Nouvelle fiche ».' });
+        { l: 'Conformité', f: f => { const b = ambBilan(f); return b.nc ? `<span class="badge b-bad">${b.nc} non conforme(s)</span>` : b.n ? '<span class="badge b-ok">Conforme</span>' : '—'; } },
+        { l: 'Statut', f: statutBadge }
+      ], L, { click: true, empty: fiches.length ? 'Aucun contrôle pour cette installation.' : 'Aucun contrôle : « ＋ Nouveau contrôle ».' });
       $$('#a-lst tr.click', v).forEach(tr => tr.onclick = () => App.go('ambiance', { id: L[+tr.dataset.i].id }));
     };
     $('#a-inst', v).onchange = () => { App.setParams({ inst: $('#a-inst', v).value }); paint(); };
     $('#a-new', v).onclick = () => App.go('ambiance', { id: 'new', inst: $('#a-inst', v).value });
+    if (enCours) $('#a-rep', v).onclick = () => App.go('ambiance', { id: dernier.id });
+    $('#a-pts', v).onclick = () => pointsControle(pts);
     paint();
   }
 });
 
+/* ---------- Contrôle ---------- */
 async function ficheAmbiance(v, rec) {
-  const mats = (await api.list('materiels')).filter(m => m.actif !== 0 && m.actif !== false);
-  const f = rec ? JSON.parse(JSON.stringify(rec)) : { date: UI.today(), installation_id: (App.cur.params || {}).inst || '', operateur: App.operatorName(), lignes: [] };
-  if (!f.lignes || !f.lignes.length) f.lignes = [{ repere: '', mesure: '', zonage: '', attenante: 'Non', nature: 'bg', observation: '' }];
-  const ro = App.niveau('ambiance') < 2;
-  const matOpts = type => mats.filter(m => m.type === type).map(m => ({ v: m.id, l: matLib(m) + (matPerime(m, f.date) ? ' — validité dépassée' : '') }));
-  const H = [
-    { k: 'installation_id', l: 'Installation', t: 'select', opts: Ref.inst.map(i => ({ v: i.id, l: i.nom })) },
-    { k: 'date', l: 'Date du contrôle', t: 'date' },
-    { k: 'local', l: 'Local / lieu' },
-    { k: 'operateur', l: 'Opérateur' },
-    { k: 'materiel_irra', l: 'Appareil irradiation', t: 'select', opts: matOpts('irradiation') },
-    { k: 'materiel_conta', l: 'Appareil contamination', t: 'select', opts: matOpts('contamination') },
-    { k: 'commentaire', l: 'Commentaire', t: 'textarea', rows: 2 }
-  ];
+  const [mats0, toutes] = await Promise.all([api.list('materiels'), api.list('ambiance')]);
+  const mats = mats0.filter(m => m.actif !== 0 && m.actif !== false || (rec && [rec.materiel_irra, rec.materiel_conta].includes(m.id)));
+  if (!rec) {
+    const d = ambDernier(toutes);
+    if (d && d.statut !== 'valide') { UI.toast('Un contrôle est déjà en cours : il doit être validé avant d\'en débuter un nouveau.', 'bad', 5000); return App.go('ambiance', { id: d.id }, { replace: true }); }
+  }
+  const auj = UI.today();
+  const f = rec ? JSON.parse(JSON.stringify(rec)) : { date: auj, mois: auj.slice(0, 7), installation_id: (App.cur.params || {}).inst || '', agents: [App.operatorId()].filter(Boolean), statut: 'en_cours', lignes: [] };
+  f.agents = [0, 1, 2].map(i => (f.agents || [])[i] || '');
+  if (!f.lignes || !f.lignes.length) f.lignes = [];
+  const valide = f.statut === 'valide';
+  const ro = valide || App.niveau('ambiance') < 2;
+  let modifie = false, derniereSauvegarde = rec ? rec.updated_at : null, idCourant = rec ? rec.id : null;
+  const dernier = ambDernier(toutes);
+  const peutNouveau = !!rec && valide && (!dernier || dernier.id === rec.id || dernier.statut === 'valide');
+
+  const agentsOpts = Ref.agents.filter(a => a.actif !== 0 && a.actif !== false || f.agents.includes(a.id)).map(a => ({ v: a.id, l: Ref.agentNom(a) }));
+  const matOpts = type => mats.filter(m => m.type === type).map(m => ({ v: m.id, l: matLib(m) + (matPerime(m, auj) ? ' — validité dépassée' : '') }));
+  const [an0, mo0] = (f.mois || auj.slice(0, 7)).split('-');
+  const ans = []; for (let y = +auj.slice(0, 4) + 1; y >= +auj.slice(0, 4) - 5; y--) ans.push(String(y));
+  if (!ans.includes(an0)) ans.push(an0);
+  const sel = (id, opts, val, vide) => `<select id="${id}" data-kb="none" ${ro ? 'disabled' : ''}>${vide !== false ? `<option value="">${vide || ''}</option>` : ''}${opts.map(o => `<option value="${esc(o.v)}" ${String(o.v) === String(val || '') ? 'selected' : ''}>${esc(o.l)}</option>`).join('')}</select>`;
+
   v.innerHTML = `<div class="wrap">
-    <div class="bar"><button class="btn" id="f-ret" data-ro-ok="1">← Liste des fiches</button><span class="sp"></span>
-      ${rec ? '<button class="btn" id="f-hist">Historique</button>' : ''}<button class="btn" id="f-imp">Importer Excel</button><button class="btn" id="f-xl">Export Excel</button><button class="btn" id="f-pdf">PDF</button>
-      ${rec ? '<button class="btn danger" id="f-del">Supprimer</button>' : ''}<button class="btn pri" id="f-save">Enregistrer</button></div>
-    <div class="card" id="f-head">${UI.form(H, f)}<div id="f-mat" class="small muted" style="margin-top:6px"></div></div>
+    <div class="bar"><button class="btn" id="f-ret" data-ro-ok="1">← Contrôles</button>
+      <button class="btn" id="f-new" data-ro-ok="1" ${peutNouveau ? '' : 'disabled'} title="${peutNouveau ? '' : 'Disponible quand ce contrôle (le dernier) est validé.'}">① Nouveau contrôle</button>
+      <button class="btn" id="f-save" ${ro ? 'disabled' : ''}>② Enregistrer</button>
+      <button class="btn pri" id="f-val" ${ro ? 'disabled' : ''}>③ Valider le contrôle</button>
+      <span class="sp"></span>
+      ${rec ? '<button class="btn" id="f-hist" data-ro-ok="1">Historique</button>' : ''}${ro ? '' : '<button class="btn" id="f-imp">Importer Excel</button>'}<button class="btn" id="f-xl" data-ro-ok="1">Export Excel</button><button class="btn" id="f-pdf" data-ro-ok="1">PDF</button>
+      ${valide && App.droits.admin ? '<button class="btn danger" id="f-rouv" data-ro-ok="1">Repasser en cours</button>' : ''}
+      ${rec && (!valide || App.droits.admin) ? '<button class="btn danger" id="f-del">Supprimer</button>' : ''}</div>
+    <div id="f-etat" class="small" style="margin:-4px 0 10px"></div>
+    <div class="card" id="f-head"><div class="form">
+      <div class="fld"><label for="h-inst">Installation</label>${sel('h-inst', Ref.inst.map(i => ({ v: i.id, l: i.nom })), f.installation_id, 'Choisir l\'installation…')}</div>
+      <div class="fld"><label for="h-mois">Mois et année du contrôle</label><div class="inrow">${sel('h-mois', MOIS.map((m, i) => ({ v: String(i + 1).padStart(2, '0'), l: m })), mo0, false)}${sel('h-an', ans.map(y => ({ v: y, l: y })), an0, false)}</div></div>
+      <div class="fld"><label for="h-local">Local / lieu</label><input id="h-local" value="${esc(f.local || '')}" ${ro ? 'disabled' : ''}></div>
+      <div class="fld"><label for="h-ag0">Agent qui a débuté le contrôle</label>${sel('h-ag0', agentsOpts, f.agents[0], 'Agent…')}</div>
+      <div class="fld"><label for="h-ag1">2ᵉ agent (facultatif)</label>${sel('h-ag1', agentsOpts, f.agents[1], '—')}</div>
+      <div class="fld"><label for="h-ag2">3ᵉ agent (facultatif)</label>${sel('h-ag2', agentsOpts, f.agents[2], '—')}</div>
+      <div class="fld"><label for="h-mi">Appareil de mesure — irradiation</label>${sel('h-mi', matOpts('irradiation'), f.materiel_irra, 'Choisir l\'appareil…')}</div>
+      <div class="fld"><label for="h-mc">Appareil de mesure — contamination</label>${sel('h-mc', matOpts('contamination'), f.materiel_conta, 'Choisir l\'appareil…')}</div>
+      <div class="fld wide"><label for="h-com">Commentaire</label><textarea id="h-com" rows="2" ${ro ? 'disabled' : ''}>${esc(f.commentaire || '')}</textarea></div>
+    </div><div id="f-mat" class="small muted" style="margin-top:6px"></div></div>
     <div class="card" style="margin-top:14px"><div class="bar" style="margin:0 0 8px"><b>Points de mesure</b><span class="sp"></span><span id="f-bilan"></span></div>
       <div class="tbl-wrap" style="max-height:none"><table class="t amb"><thead><tr>${AMB_COLS.map(c => `<th>${esc(c)}</th>`).join('')}<th></th></tr></thead><tbody id="f-L"></tbody></table></div>
-      <div class="bar" style="margin-top:8px"><button class="btn" id="f-add">＋ Point de mesure</button><span class="muted small">RG… : irradiation (µSv/h, critère selon le zonage) · F… / M… : contamination (Bq/cm², α ou β/γ) · « &lt;0,02 » ou « &lt;LD » : inférieur à la limite de détection</span></div></div></div>`;
-  const head = $('#f-head', v);
-  UI.bind(head);
-
-  const ligneHtml = (l, i) => {
-    const { c, ok } = ambCalc(l);
-    return `<tr data-i="${i}">
-      <td><input data-c="repere" value="${esc(l.repere || '')}" style="min-width:90px" placeholder="RG1, F1, M1…"></td>
-      <td><input data-c="mesure" value="${esc(l.mesure ?? '')}" inputmode="decimal" data-kb="num" style="width:96px"> <span class="muted small">${esc(c.unite)}</span></td>
-      <td><select data-c="zonage" data-kb="none"><option value=""></option>${AMB_ZONES.map(z => `<option ${l.zonage === z.v ? 'selected' : ''}>${z.v}</option>`).join('')}</select></td>
-      <td><div class="seg" data-c="attenante">${['Oui', 'Non'].map(x => `<button type="button" data-v="${x}" class="${(ambOui(l.attenante) ? 'Oui' : 'Non') === x ? 'on' : ''}">${x}</button>`).join('')}</div></td>
-      <td>${c.type === 'conta' ? `<div class="seg" data-c="nature">${[['a', 'α'], ['bg', 'β/γ']].map(([k, t]) => `<button type="button" data-v="${k}" class="${(l.nature === 'a' ? 'a' : 'bg') === k ? 'on' : ''}">${t}</button>`).join('')}</div> ` : ''}<span class="${c.seuil === null ? 'muted' : ''}">${esc(c.lib)}</span></td>
-      <td>${ok === true ? '<span class="badge b-ok">OUI</span>' : ok === false ? '<span class="badge b-bad">NON</span>' : '<span class="muted">—</span>'}</td>
-      <td><input data-c="observation" value="${esc(l.observation || '')}" style="min-width:160px"></td>
-      <td><button class="ibtn sm" data-del="${i}" title="Supprimer le point">✕</button></td></tr>`;
+      ${ro ? '' : `<div class="bar" style="margin-top:8px"><button class="btn" id="f-add">＋ Point de mesure</button><button class="btn" id="f-reprise">Reprendre les points de l'installation</button><span class="muted small">RG… : irradiation (critère selon le zonage) · F… / M… : contamination (α ou β/γ). Touchez une mesure pour le pavé numérique et l'unité.</span></div>`}</div></div>`;
+  const etat = () => {
+    $('#f-etat', v).innerHTML = valide ? `${statutBadge(f)} Contrôle clôturé le ${UI.dateTime(f.valide_le)}${f.valide_par ? ' par ' + esc(f.valide_par) : ''} : plus de modification possible${App.droits.admin ? '' : ' (seul le mode administrateur peut le repasser en cours)'}.`
+      : `${statutBadge(f)} ${derniereSauvegarde ? 'Enregistré : ' + UI.dateTime(derniereSauvegarde) : 'Pas encore enregistré'}${modifie ? ' · <b>modifications non enregistrées</b>' : ''} · enregistrement automatique toutes les 10 minutes.`;
   };
-  const bilan = () => { const b = ambBilan(f); $('#f-bilan', v).innerHTML = `${b.n} point(s)` + (b.nc ? ` · <span class="badge b-bad">${b.nc} non conforme(s)</span>` : b.n ? ' · <span class="badge b-ok">tous conformes</span>' : '') + (b.inc ? ` · <span class="muted">${b.inc} sans critère ou sans mesure</span>` : ''); };
-  const paint = () => { $('#f-L', v).innerHTML = f.lignes.map(ligneHtml).join(''); bilan(); };
-  const repeindre = (i) => { const tr = $(`#f-L tr[data-i="${i}"]`, v); const foc = document.activeElement && document.activeElement.dataset.c; tr.outerHTML = ligneHtml(f.lignes[i], i); bilan();
+  const marquer = () => { if (!modifie) { modifie = true; etat(); } App.dirty = true; };
+
+  /* ---- lignes ---- */
+  const ligneHtml = (l, i) => {
+    const { c, ok, unite } = ambCalc(l), txt = ambMesureTxt(l);
+    return `<tr data-i="${i}">
+      <td><input data-c="repere" value="${esc(l.repere || '')}" style="min-width:90px" placeholder="RG1, F1, M1…" ${ro ? 'disabled' : ''}></td>
+      <td><button type="button" class="btn mes" data-mes="${i}" data-ro-ok="1" ${ro ? 'disabled' : ''} style="min-width:120px;justify-content:flex-start">${txt ? esc(txt) : '<span class="muted">Saisir…</span>'}</button></td>
+      <td><select data-c="zonage" data-kb="none" ${ro ? 'disabled' : ''}><option value=""></option>${AMB_ZONES.map(z => `<option ${l.zonage === z ? 'selected' : ''}>${z}</option>`).join('')}</select></td>
+      <td><div class="seg" data-c="attenante">${['Oui', 'Non'].map(x => `<button type="button" data-v="${x}" ${ro ? 'disabled' : ''} class="${(ambOui(l.attenante) ? 'Oui' : 'Non') === x ? 'on' : ''}">${x}</button>`).join('')}</div></td>
+      <td>${c.type === 'conta' && !/^<Sd/.test(unite) ? `<div class="seg" data-c="nature">${[['a', 'α'], ['bg', 'β/γ']].map(([k, t]) => `<button type="button" data-v="${k}" ${ro ? 'disabled' : ''} class="${(l.nature === 'a' ? 'a' : 'bg') === k ? 'on' : ''}">${t}</button>`).join('')}</div> ` : ''}<span class="${c.seuil === null ? 'muted' : ''}">${esc(c.lib)}</span></td>
+      <td>${ok === true ? '<span class="badge b-ok">OUI</span>' : ok === false ? '<span class="badge b-bad">NON</span>' : '<span class="muted">—</span>'}</td>
+      <td><input data-c="observation" value="${esc(l.observation || '')}" style="min-width:160px" ${ro ? 'disabled' : ''}></td>
+      <td>${ro ? '' : `<button class="ibtn sm" data-del="${i}" title="Supprimer le point">✕</button>`}</td></tr>`;
+  };
+  const bilan = () => { const b = ambBilan(f); $('#f-bilan', v).innerHTML = `${b.n} point(s)` + (b.nc ? ` · <span class="badge b-bad">${b.nc} non conforme(s)</span>` : b.n && !b.inc ? ' · <span class="badge b-ok">tous conformes</span>' : '') + (b.inc ? ` · <span class="muted">${b.inc} sans mesure ou sans critère</span>` : ''); };
+  const paint = () => { $('#f-L', v).innerHTML = f.lignes.length ? f.lignes.map(ligneHtml).join('') : `<tr><td colspan="8" class="muted">Aucun point : « ＋ Point de mesure », « Reprendre les points de l'installation » ou « Importer Excel ».</td></tr>`; bilan(); };
+  const repeindre = i => { const tr = $(`#f-L tr[data-i="${i}"]`, v); const foc = document.activeElement && document.activeElement.dataset.c; tr.outerHTML = ligneHtml(f.lignes[i], i); bilan();
     if (foc) { const el = $(`#f-L tr[data-i="${i}"] [data-c="${foc}"]`, v); if (el && el.tagName === 'INPUT') { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } } };
   const matInfo = () => {
-    const d = $('[data-k=date]', head).value, ids = [$('[data-k=materiel_irra]', head).value, $('[data-k=materiel_conta]', head).value];
-    $('#f-mat', v).innerHTML = ids.map(id => mats.find(m => m.id === id)).filter(Boolean).map(m => `<div>${esc(matLib(m))} : ${m.type === 'irradiation' ? `LD γ ${ldf(m.ld_gamma)} µSv/h` : `LD α ${ldf(m.ld_alpha)} · LD β ${ldf(m.ld_beta)} Bq/cm² · référence ${esc(m.ref_radioelement || '—')}`}
-      · validité ${m.date_validite ? UI.date(m.date_validite) : '—'} ${matPerime(m, d) ? '<span class="badge b-bad">validité dépassée</span>' : ''}</div>`).join('');
+    $('#f-mat', v).innerHTML = [$('#h-mi', v).value, $('#h-mc', v).value].map(id => mats.find(m => m.id === id)).filter(Boolean).map(m => `<div>${esc(matLib(m))} : ${m.type === 'irradiation' ? `LD γ ${ldf(m.ld_gamma)} µSv/h` : `LD α ${ldf(m.ld_alpha)} · LD β ${ldf(m.ld_beta)} Bq/cm² · référence ${esc(m.ref_radioelement || '—')}`}
+      · validité ${m.date_validite ? UI.date(m.date_validite) : '—'} ${matPerime(m, auj) ? '<span class="badge b-bad">validité dépassée</span>' : ''}</div>`).join('');
   };
-  head.addEventListener('change', matInfo); matInfo();
+  const pointsInstallation = async (inst, silencieux) => {
+    const P = (await api.list('ambiance_points', { where: { installation_id: inst } })).sort((a, b) => (+a.ordre || 0) - (+b.ordre || 0));
+    if (!P.length) { if (!silencieux) UI.toast("Aucun point de contrôle configuré pour cette installation (liste des contrôles → Points de contrôle).", 'bad', 5000); return; }
+    const deja = f.lignes.filter(l => String(l.repere || '').trim()).length;
+    if (deja && !await UI.confirm(`Remplacer les ${deja} point(s) saisis par les ${P.length} point(s) configurés pour l'installation ?`, { ok: 'Remplacer' })) return;
+    f.lignes = P.map(p => ({ repere: p.repere, mesure: '', unite: p.unite || Calc.uniteDefaut(p.repere), zonage: p.zonage || '', attenante: ambOui(p.attenante) ? 'Oui' : 'Non', nature: p.nature === 'a' ? 'a' : 'bg', observation: p.observation || '' }));
+    paint(); marquer(); UI.toast(P.length + ' point(s) de l\'installation repris.', 'ok');
+  };
+
+  /* ---- lecture / enregistrement ---- */
+  const lire = () => {
+    f.installation_id = $('#h-inst', v).value; f.mois = $('#h-an', v).value + '-' + $('#h-mois', v).value; f.local = $('#h-local', v).value.trim();
+    f.agents = ['#h-ag0', '#h-ag1', '#h-ag2'].map(s => $(s, v).value).filter((x, i, a) => x && a.indexOf(x) === i);
+    f.materiel_irra = $('#h-mi', v).value || null; f.materiel_conta = $('#h-mc', v).value || null; f.commentaire = $('#h-com', v).value.trim();
+    f.operateur = f.agents.map(id => Ref.agentNom(Ref.agentOf(id))).filter(Boolean).join(', ');
+    f.lignes = f.lignes.filter(l => String(l.repere || '').trim() || String(l.mesure ?? '').trim() || String(l.observation || '').trim())
+      .map(l => Object.assign({}, l, { attenante: ambOui(l.attenante) ? 'Oui' : 'Non', nature: Calc.natureAmbiance(l.unite, l.nature) === 'a' ? 'a' : 'bg', unite: l.unite || Calc.uniteDefaut(l.repere) }));
+    return f;
+  };
+  const enregistrer = async ({ silencieux, statut } = {}) => {
+    lire();
+    if (!f.installation_id) { if (!silencieux) UI.toast("Choisir l'installation.", 'bad'); return null; }
+    const o = { installation_id: f.installation_id, date: f.date || auj, mois: f.mois, local: f.local, agents: f.agents, operateur: f.operateur, materiel_irra: f.materiel_irra, materiel_conta: f.materiel_conta,
+      lignes: f.lignes, commentaire: f.commentaire, statut: statut || 'en_cours' };
+    if (statut === 'valide') Object.assign(o, { valide_par: App.operatorName() || f.operateur, valide_le: new Date().toISOString() });
+    const s = await api.save('ambiance', idCourant ? Object.assign({ id: idCourant }, o) : o);
+    idCourant = s.id; derniereSauvegarde = s.updated_at || new Date().toISOString(); modifie = false; App.dirty = false;
+    App.setParams({ id: s.id }); if (!silencieux) etat();
+    return s;
+  };
+  if (!ro) {
+    App.pageTimer(async () => { if (modifie) { try { await enregistrer({ silencieux: true }); etat(); UI.toast('Contrôle enregistré automatiquement.'); } catch (e) { UI.toast(UI.errMsg(e), 'bad'); } } }, AMB_AUTO_MS);
+    App.avantQuitter(async () => { if (modifie && $('#h-inst', v) && $('#h-inst', v).value) await enregistrer({ silencieux: true }); });
+  }
+
+  /* ---- événements ---- */
+  const head = $('#f-head', v);
+  head.addEventListener('change', async e => {
+    marquer(); matInfo();
+    if (e.target.id === 'h-inst' && e.target.value && !f.lignes.some(l => String(l.repere || '').trim())) await pointsInstallation(e.target.value, true);
+  });
+  head.addEventListener('input', marquer);
   const tb = $('#f-L', v);
   tb.addEventListener('input', e => {
     const tr = e.target.closest('tr[data-i]'), k = e.target.dataset.c; if (!tr || !k) return;
-    const i = +tr.dataset.i; f.lignes[i][k] = e.target.value;
-    if (k === 'repere' || k === 'mesure') repeindre(i);
+    const i = +tr.dataset.i; f.lignes[i][k] = e.target.value; marquer();
+    if (k === 'repere') { if (!f.lignes[i].mesure) f.lignes[i].unite = Calc.uniteDefaut(e.target.value); repeindre(i); }
   });
-  tb.addEventListener('change', e => { const tr = e.target.closest('tr[data-i]'), k = e.target.dataset.c; if (tr && k === 'zonage') { f.lignes[+tr.dataset.i].zonage = e.target.value; repeindre(+tr.dataset.i); } });
-  tb.addEventListener('click', e => {
+  tb.addEventListener('change', e => { const tr = e.target.closest('tr[data-i]'), k = e.target.dataset.c; if (tr && k === 'zonage') { f.lignes[+tr.dataset.i].zonage = e.target.value; marquer(); repeindre(+tr.dataset.i); } });
+  tb.addEventListener('click', async e => {
+    if (ro) return;
     const s = e.target.closest('.seg[data-c] button');
-    if (s) { const i = +s.closest('tr').dataset.i; f.lignes[i][s.parentElement.dataset.c] = s.dataset.v; App.dirty = true; repeindre(i); return; }
+    if (s) { const i = +s.closest('tr').dataset.i; f.lignes[i][s.parentElement.dataset.c] = s.dataset.v; marquer(); repeindre(i); return; }
+    const m = e.target.closest('[data-mes]');
+    if (m) { const i = +m.dataset.mes, r = await paveMesure(f.lignes[i]); if (r) { Object.assign(f.lignes[i], r); marquer(); repeindre(i); } return; }
     const d = e.target.closest('[data-del]');
-    if (d && !ro) { f.lignes.splice(+d.dataset.del, 1); if (!f.lignes.length) f.lignes.push({ attenante: 'Non', nature: 'bg' }); paint(); }
+    if (d) { f.lignes.splice(+d.dataset.del, 1); marquer(); paint(); }
   });
-  $('#f-add', v).onclick = () => { const prec = f.lignes[f.lignes.length - 1] || {}; f.lignes.push({ repere: '', mesure: '', zonage: prec.zonage || '', attenante: 'Non', nature: 'bg', observation: '' }); paint(); const L = $$('#f-L [data-c=repere]', v); L[L.length - 1].focus(); };
-  const lire = () => {
-    Object.assign(f, UI.read(head, H));
-    f.lignes = f.lignes.filter(l => String(l.repere || '').trim() || String(l.mesure ?? '').trim() || String(l.observation || '').trim())
-      .map(l => Object.assign({}, l, { attenante: ambOui(l.attenante) ? 'Oui' : 'Non', nature: l.nature === 'a' ? 'a' : 'bg' }));
-    return f;
-  };
-  $('#f-ret', v).onclick = () => App.go('ambiance', { inst: f.installation_id }, { replace: true });
-  $('#f-save', v).onclick = async () => {
-    lire();
-    if (!f.installation_id) return UI.toast("Choisir l'installation.", 'bad');
-    if (!f.date) return UI.toast('Date obligatoire.', 'bad');
-    const perime = [f.materiel_irra, f.materiel_conta].map(id => mats.find(m => m.id === id)).filter(m => matPerime(m, f.date));
-    if (perime.length && !await UI.confirm(`Validité dépassée le ${UI.date(f.date)} : ${perime.map(matLib).join(', ')}. Enregistrer quand même ?`, { ok: 'Enregistrer' })) return;
-    const o = { installation_id: f.installation_id, date: f.date, local: f.local, operateur: f.operateur, materiel_irra: f.materiel_irra || null, materiel_conta: f.materiel_conta || null, lignes: f.lignes, commentaire: f.commentaire };
-    const s = await api.save('ambiance', rec ? Object.assign({ id: rec.id }, o) : o);
-    UI.toast('Fiche enregistrée.', 'ok'); App.go('ambiance', { id: s.id, inst: f.installation_id }, { replace: true });
-  };
-  if (rec) {
-    $('#f-del', v).onclick = async () => {
-      const motif = await UI.motif('Supprimer la fiche de contrôle d\'ambiance', `Fiche du ${UI.date(rec.date)} (${ambBilan(rec).n} point(s)).`); if (motif === null) return;
-      await api.remove('ambiance', rec.id, { motif }); UI.toast('Fiche supprimée.'); App.go('ambiance', { inst: rec.installation_id }, { replace: true });
+  if (!ro) {
+    $('#f-add', v).onclick = () => { const prec = f.lignes[f.lignes.length - 1] || {}; f.lignes.push({ repere: '', mesure: '', unite: '', zonage: prec.zonage || '', attenante: 'Non', nature: 'bg', observation: '' }); marquer(); paint(); const L = $$('#f-L [data-c=repere]', v); L[L.length - 1].focus(); };
+    $('#f-reprise', v).onclick = () => { const inst = $('#h-inst', v).value; if (!inst) return UI.toast("Choisir d'abord l'installation.", 'bad'); pointsInstallation(inst); };
+    $('#f-save', v).onclick = async () => { try { if (await enregistrer()) UI.toast('Contrôle enregistré.', 'ok'); } catch (e) { UI.toast(UI.errMsg(e), 'bad'); } };
+    $('#f-val', v).onclick = async () => {
+      lire();
+      const manque = [];
+      if (!f.installation_id) manque.push("l'installation"); if (!f.agents.length) manque.push("l'agent"); if (!f.materiel_irra && !f.materiel_conta) manque.push("l'appareil de mesure");
+      const b = ambBilan(f); if (!b.n) manque.push('au moins un point de mesure');
+      if (manque.length) return UI.info('Validation impossible', `<p>À compléter : ${manque.join(', ')}.</p>`);
+      const perime = [f.materiel_irra, f.materiel_conta].map(id => mats.find(m => m.id === id)).filter(m => matPerime(m, auj));
+      const avert = [b.vides ? `${b.vides} point(s) sans mesure` : '', b.nc ? `${b.nc} point(s) non conforme(s)` : '', perime.length ? 'validité dépassée : ' + perime.map(matLib).join(', ') : ''].filter(Boolean);
+      if (!await UI.confirm(`Valider le contrôle de ${esc((Ref.instOf(f.installation_id) || {}).nom || '')} (${esc(moisLib(f.mois))}, ${b.n} point(s)) ? Il sera clôturé : plus aucune modification possible (sauf mode administrateur).${avert.length ? '<br><br><b>Attention :</b> ' + avert.map(esc).join(' · ') : ''}`, { ok: 'Valider et clôturer', title: 'Validation du contrôle' })) return;
+      try { await enregistrer({ statut: 'valide' }); UI.toast('Contrôle validé et clôturé.', 'ok'); App.render(); } catch (e) { UI.toast(UI.errMsg(e), 'bad'); }
     };
-    $('#f-hist', v).onclick = () => UI.historique('ambiance', rec.id, "Contrôle d'ambiance du " + UI.date(rec.date));
+    $('#f-imp', v).onclick = async () => {
+      const x = await lireExcel(); if (!x) return;
+      const T = ambLireTableau(x.sheets);
+      if (!T.length) return UI.info('Import impossible', `<p>Aucune ligne reconnue. Colonnes attendues : ${['Installation (facultatif)', ...AMB_COLS].map(esc).join(', ')} ; la ligne d'en-tête contient « Repère ».</p>`);
+      const insts = [...new Set(T.map(l => l.installation).filter(Boolean))];
+      if (insts.length && !$('#h-inst', v).value) { const i = Ref.inst.find(z => UI.norm(z.nom) === UI.norm(insts[0])); if (i) $('#h-inst', v).value = i.id; }
+      const cur = $('#h-inst', v).value, nomCur = (Ref.instOf(cur) || {}).nom;
+      const L = T.filter(l => !l.installation || !nomCur || UI.norm(l.installation) === UI.norm(nomCur));
+      if (!L.length) return UI.info('Import', `<p>Le fichier ne contient pas de point pour l'installation ${esc(nomCur || '')} (installations du fichier : ${insts.map(esc).join(', ')}).</p>`);
+      const garder = f.lignes.filter(l => String(l.repere || '').trim());
+      const rempl = !garder.length || await UI.confirm(`${L.length} point(s) lus dans « ${esc(x.name)} ». Remplacer les ${garder.length} point(s) déjà saisis ?`, { ok: 'Remplacer', title: 'Import Excel' });
+      f.lignes = (rempl ? [] : garder).concat(L.map(l => { const o = Object.assign({}, l); delete o.installation; return o; })); paint(); marquer(); matInfo();
+      UI.toast(L.length + ' point(s) importé(s) : critères et conformités recalculés.', 'ok', 5000);
+    };
   }
-  $('#f-xl', v).onclick = () => { lire(); api.writeExcel(ambNom(f) + '.xlsx', [{ name: "Contrôle d'ambiance", cols: [16, 12, 12, 12, 30, 12, 36], rows: ambLignesExport(f) }]); };
-  $('#f-pdf', v).onclick = () => { lire(); pdfAmbiance(f, mats); };
-  $('#f-imp', v).onclick = async () => {
-    const x = await lireExcel(); if (!x) return;
-    const L = ambLireExcel(x.sheets); if (!L.length) return UI.info('Import impossible', `<p>Aucune ligne reconnue. Le tableau doit avoir les colonnes : ${AMB_COLS.map(esc).join(', ')} (repère en colonne 1).</p>`);
-    const garder = f.lignes.filter(l => String(l.repere || '').trim());
-    const rempl = !garder.length || await UI.confirm(`${L.length} point(s) lus dans « ${x.name} ». Remplacer les ${garder.length} point(s) déjà saisis ?`, { ok: 'Remplacer', title: 'Import Excel' });
-    f.lignes = rempl ? L : garder.concat(L); paint(); App.dirty = true;
-    UI.toast(L.length + ' point(s) importé(s) : critères et conformités recalculés. Enregistrer la fiche pour les conserver.', 'ok', 5000);
+  $('#f-ret', v).onclick = () => App.go('ambiance', { inst: f.installation_id }, { replace: true });
+  $('#f-new', v).onclick = () => { if (peutNouveau) App.go('ambiance', { id: 'new', inst: f.installation_id }, { replace: true }); };
+  if (rec) {
+    $('#f-hist', v).onclick = () => UI.historique('ambiance', rec.id, "Contrôle d'ambiance " + moisLib(rec.mois));
+    const del = $('#f-del', v);
+    if (del) del.onclick = async () => {
+      const motif = await UI.motif("Supprimer le contrôle d'ambiance", `${(Ref.instOf(rec.installation_id) || {}).nom || ''} · ${moisLib(rec.mois)} (${ambBilan(rec).n} point(s)).`); if (motif === null) return;
+      modifie = false; await api.remove('ambiance', rec.id, { motif }); UI.toast('Contrôle supprimé.'); App.go('ambiance', { inst: rec.installation_id }, { replace: true });
+    };
+  }
+  const rouv = $('#f-rouv', v);
+  if (rouv) rouv.onclick = async () => {
+    const motif = await UI.motif('Repasser le contrôle « en cours »', `Contrôle validé le ${UI.dateTime(f.valide_le)}${f.valide_par ? ' par ' + f.valide_par : ''}.`); if (motif === null) return;
+    try { await api.save('ambiance', { id: rec.id, statut: 'en_cours', valide_par: null, valide_le: null }, { motif }); UI.toast('Contrôle repassé en cours.', 'ok'); App.render(); } catch (e) { UI.toast(UI.errMsg(e), 'bad'); }
   };
-  paint();
+  $('#f-xl', v).onclick = () => { if (!ro) lire(); api.writeExcel(ambNom(f) + '.xlsx', [{ name: "Contrôle d'ambiance", cols: [24, 16, 18, 12, 30, 12, 36], rows: ambLignesExport(f) }]); };
+  $('#f-pdf', v).onclick = () => { if (!ro) lire(); pdfAmbiance(f, mats); };
+  matInfo(); etat(); paint();
+  if (!rec && f.installation_id) await pointsInstallation(f.installation_id, true);
 }
 
-/* lecture d'un tableau Excel à 7 colonnes (la première ligne dont la colonne 1 contient « repère » sert d'en-tête) */
-function ambLireExcel(sheets) {
+/* ---------- Pavé numérique de saisie d'une mesure, avec l'unité ---------- */
+function paveMesure(l) {
+  return new Promise(res => {
+    let val = String(l.mesure ?? '').trim(), unite = l.unite || Calc.uniteDefaut(l.repere) || 'µSv/h', fini = false;
+    const touches = ['7', '8', '9', '4', '5', '6', '1', '2', '3', ',', '0', '⌫'];
+    const m = UI.modal({ title: 'Mesure · ' + (l.repere || 'point'), body: `
+      <div class="pave-aff" id="pv-aff"></div>
+      <div class="pave">${touches.map(t => `<button type="button" class="btn" data-t="${t}">${t}</button>`).join('')}<button type="button" class="btn" data-t="<">&lt; (inférieur à)</button><button type="button" class="btn" data-t="C">Effacer</button></div>
+      <div class="lbl" style="margin:12px 0 6px">Unité</div><div class="seg pave-u">${Calc.UNITES_AMBIANCE.map(u => `<button type="button" data-u="${esc(u)}">${esc(u.replace('<Sd', '< Sd'))}</button>`).join('')}</div>
+      <p class="muted small" style="margin-bottom:0">« < Sd α » / « < Sd β » : résultat inférieur au seuil de décision (contamination), valeur facultative.</p>`,
+      buttons: ['|', { label: 'Annuler' }, { label: 'OK', cls: 'pri', onClick: () => { fini = true; res({ mesure: val, unite, ...(/^<Sd/.test(unite) ? { nature: Calc.natureAmbiance(unite, l.nature) } : {}) }); } }],
+      onClose: () => { if (!fini) res(null); } });
+    m.el.dataset.roOk = 1;
+    const peindre = () => { $('#pv-aff', m.body).textContent = (val || (/^<Sd/.test(unite) ? '' : '0')) + ' ' + unite.replace('<Sd', '< Sd'); $$('.pave-u button', m.body).forEach(b => b.classList.toggle('on', b.dataset.u === unite)); };
+    m.body.addEventListener('click', e => {
+      const t = e.target.closest('[data-t]'), u = e.target.closest('[data-u]');
+      if (t) { const k = t.dataset.t; if (k === '⌫') val = val.slice(0, -1); else if (k === 'C') val = ''; else if (k === '<') val = val.startsWith('<') ? val.slice(1) : '<' + val; else if (k === ',') { if (!val.includes(',')) val = (val.replace('<', '') ? val : val + '0') + ','; } else val += k; }
+      if (u) unite = u.dataset.u;
+      peindre();
+    });
+    peindre();
+  });
+}
+
+/* ---------- Points de contrôle des installations (configuration importée d'Excel) ---------- */
+const AMB_PTS_ENTETE = ['Installation', 'Repère point de mesure', 'Zonage radioprotection', 'Zone attenante (oui/non)', 'Critère (alpha / bêta-gamma)', 'Unité', 'Observation'];
+function pointsControle(pts) {
+  const parInst = Ref.inst.map(i => ({ i, n: pts.filter(p => p.installation_id === i.id).length })).filter(x => x.n);
+  const peut = App.niveau('ambiance') >= 2;
+  const m = UI.modal({ title: "Points de contrôle d'ambiance des installations", wide: true, body: `
+    <p class="muted" style="margin-top:0">Liste des points de chaque installation, reprise automatiquement dans chaque nouveau contrôle. Fichier Excel : une ligne par point avec les colonnes <b>Installation</b>, Repère point de mesure, Zonage radioprotection, Zone attenante (oui/non), Critère (alpha ou bêta/gamma, facultatif), Unité (facultatif), Observation. L'installation concernée est indiquée dans la colonne Installation ; l'import remplace les points des installations présentes dans le fichier.</p>
+    ${parInst.length ? UI.table([{ l: 'Installation', f: x => esc(x.i.nom) }, { l: 'Points', n: 1, f: x => x.n }, { l: 'Repères', f: x => esc(pts.filter(p => p.installation_id === x.i.id).sort((a, b) => (+a.ordre || 0) - (+b.ordre || 0)).map(p => p.repere).join(', ')) }], parInst) : '<div class="empty">Aucun point configuré.</div>'}`,
+    buttons: [{ label: 'Modèle Excel', onClick: () => { api.writeExcel('Modele_points_controle_ambiance.xlsx', [{ name: 'Points de contrôle', cols: [22, 18, 14, 14, 18, 12, 30], rows: [AMB_PTS_ENTETE, ['EXEMPLE OSIRIS', 'RG1', 'ZS', 'Non', '', 'µSv/h', 'Entrée du hall'], ['EXEMPLE OSIRIS', 'F1', 'ZS', 'Non', 'bêta-gamma', 'Bq/cm²', 'Frottis sol']] }]); return false; } },
+      { label: 'Exporter', onClick: () => { api.writeExcel('Points_controle_ambiance.xlsx', [{ name: 'Points de contrôle', cols: [22, 18, 14, 14, 18, 12, 30], rows: [AMB_PTS_ENTETE, ...pts.slice().sort((a, b) => String(a.installation_id).localeCompare(String(b.installation_id)) || (+a.ordre || 0) - (+b.ordre || 0)).map(p => [(Ref.instOf(p.installation_id) || {}).nom || '', p.repere, p.zonage || '', ambOui(p.attenante) ? 'Oui' : 'Non', Calc.typeAmbiance(p.repere) === 'conta' ? (p.nature === 'a' ? 'alpha' : 'bêta-gamma') : '', p.unite || '', p.observation || ''])] }]); return false; } },
+      '|', { label: 'Fermer' }, ...(peut ? [{ label: 'Importer (Excel)', cls: 'pri', onClick: async () => { await importerPoints(pts); } }] : [])] });
+  m.el.dataset.roOk = 1;
+}
+async function importerPoints(pts) {
+  const x = await lireExcel(); if (!x) return;
+  const T = ambLireTableau(x.sheets).filter(l => l.repere);
+  if (!T.length) return UI.info('Import impossible', "<p>Aucun point reconnu : la ligne d'en-tête doit contenir « Repère » (et « Installation »).</p>");
+  let defaut = null;
+  if (T.some(l => !l.installation)) {
+    const r = await new Promise(res => { let ok = false; UI.modal({ title: 'Installation concernée', body: `<p>Certaines lignes n'indiquent pas d'installation. Installation à utiliser pour ces lignes :</p><select id="pi-i" data-kb="none">${Ref.inst.map(i => `<option value="${esc(i.id)}">${esc(i.nom)}</option>`).join('')}</select>`,
+      buttons: [{ label: 'Annuler' }, { label: 'Continuer', cls: 'pri', onClick: mm => { ok = true; res($('#pi-i', mm.body).value); } }], onClose: () => { if (!ok) res(null); } }); });
+    if (!r) return; defaut = r;
+  }
+  const inconnues = new Set(), parInst = new Map();
+  for (const l of T) {
+    const inst = l.installation ? Ref.inst.find(i => UI.norm(i.nom) === UI.norm(l.installation)) : Ref.instOf(defaut);
+    if (!inst) { inconnues.add(l.installation); continue; }
+    if (!parInst.has(inst.id)) parInst.set(inst.id, []);
+    parInst.get(inst.id).push(l);
+  }
+  if (!parInst.size) return UI.info('Import impossible', `<p>Installations inconnues : ${[...inconnues].map(esc).join(', ')}.</p>`);
+  if (!await UI.confirm(`Importer ${[...parInst.values()].reduce((s, L) => s + L.length, 0)} point(s) pour ${[...parInst.keys()].map(id => esc(Ref.instOf(id).nom)).join(', ')} ? Les points déjà configurés pour ces installations seront remplacés.${inconnues.size ? '<br><br>Installations inconnues ignorées : ' + [...inconnues].map(esc).join(', ') : ''}`, { ok: 'Importer', title: 'Points de contrôle' })) return;
+  for (const [id, L] of parInst) {
+    for (const p of pts.filter(p => p.installation_id === id)) await api.remove('ambiance_points', p.id);
+    await api.saveMany('ambiance_points', L.map((l, k) => ({ installation_id: id, repere: l.repere, zonage: l.zonage, attenante: l.attenante, nature: l.nature, unite: l.unite || Calc.uniteDefaut(l.repere), observation: l.observation, ordre: k + 1 })));
+  }
+  UI.toast('Points de contrôle importés.', 'ok'); App.render();
+}
+
+/* Lecture d'un tableau de points : en-têtes reconnus par leur nom (Installation facultative), sinon les 7 colonnes dans l'ordre */
+function ambLireTableau(sheets) {
+  const uniteDe = t => { const s = String(t || ''); if (/sd\s*(α|a\b|alpha)/i.test(s)) return '<Sd α'; if (/sd\s*(β|b\b|beta|bêta)/i.test(s)) return '<Sd β'; if (/msv/i.test(s)) return 'mSv/h'; if (/[µu]sv/i.test(s)) return 'µSv/h'; if (/bq/i.test(s)) return 'Bq/cm²'; return ''; };
   for (const sh of sheets || []) {
     const R = sh.rows || [];
-    let h = R.findIndex(r => /rep[eè]re/i.test(String((r || [])[0] ?? '')));
+    const h = R.findIndex(r => (r || []).some(c => /rep[eè]re/i.test(String(c ?? ''))));
+    const H = h >= 0 ? R[h].map(c => UI.norm(c)) : [];
+    const avecNoms = H.some(x => /installation/.test(x));
+    const col = (re, def) => { const i = H.findIndex(x => re.test(x)); return i >= 0 ? i : (avecNoms ? -1 : def); };
+    const C = { installation: H.findIndex(x => /installation/.test(x)), repere: col(/repere/, 0), mesure: col(/^mesure|valeur/, 1), unite: col(/unite/, -1), attenante: col(/attenante/, 3),
+      zonage: col(/zonage|zone rp|^zone$/, 2), critere: col(/critere|nature/, 4), observation: col(/observ/, 6) };
     const L = [];
     for (const r of R.slice(h + 1)) {
-      const rep = String((r || [])[0] ?? '').trim(); if (!rep) continue;
-      const z = String(r[2] ?? '').trim(), crit = String(r[4] ?? '');
-      L.push({ repere: rep, mesure: r[1] === null || r[1] === undefined ? '' : String(r[1]).replace('.', ','), zonage: (AMB_ZONES.find(x => x.v.toUpperCase() === z.toUpperCase().replace(/^ZNC$/, 'ZND')) || {}).v || z,
-        attenante: ambOui(r[3]) ? 'Oui' : 'Non', nature: /alpha|α/i.test(crit) ? 'a' : 'bg', observation: String(r[6] ?? '').trim() });
+      const g = k => C[k] >= 0 ? (r || [])[C[k]] : null;
+      const rep = String(g('repere') ?? '').trim(); if (!rep) continue;
+      const brut = g('mesure'), txt = brut === null || brut === undefined ? '' : String(brut).trim();
+      const unite = uniteDe(g('unite')) || uniteDe(txt) || Calc.uniteDefaut(rep);
+      const mesure = /^<\s*sd/i.test(txt) ? '' : txt.replace(/[^\d.,<\-eE]/g, '').replace(/[eE]$/, '').replace('.', ',').replace(/^,|,$/g, '');
+      const z = String(g('zonage') ?? '').trim(), zz = AMB_ZONES.find(x => x.toUpperCase() === z.toUpperCase().replace(/^ZNC$/, 'ZND'));
+      L.push({ installation: String(g('installation') ?? '').trim(), repere: rep, mesure, unite, zonage: zz || z, attenante: ambOui(g('attenante')) ? 'Oui' : 'Non',
+        nature: /alpha|α/i.test(String(g('critere') ?? '')) || unite === '<Sd α' ? 'a' : 'bg', observation: String(g('observation') ?? '').trim() });
     }
     if (L.length) return L;
   }
   return [];
 }
 function ambLignesExport(f) {
-  return [AMB_COLS, ...(f.lignes || []).map(l => { const { c, ok } = ambCalc(l); const m = Calc.num(l.mesure); return [l.repere || '', m !== null && !/^</.test(String(l.mesure)) ? m : String(l.mesure ?? ''), l.zonage || '', ambOui(l.attenante) ? 'Oui' : 'Non', c.lib, ok === true ? 'Oui' : ok === false ? 'Non' : '', l.observation || '']; })];
+  return [AMB_COLS, ...(f.lignes || []).map(l => { const { c, ok } = ambCalc(l); return [l.repere || '', ambMesureTxt(l), l.zonage || '', ambOui(l.attenante) ? 'Oui' : 'Non', c.lib, ok === true ? 'Oui' : ok === false ? 'Non' : '', l.observation || '']; })];
 }
-const ambNom = f => `Controle_ambiance_${((Ref.instOf(f.installation_id) || {}).nom || 'installation').replace(/[^\w-]+/g, '_')}_${f.date || ''}`;
+const ambNom = f => `Controle_ambiance_${((Ref.instOf(f.installation_id) || {}).nom || 'installation').replace(/[^\w-]+/g, '_')}_${f.mois || f.date || ''}`;
 async function pdfAmbiance(f, mats) {
   const logo = await UI.logoUrl(), inst = (Ref.instOf(f.installation_id) || {}).nom || '';
   const M = [f.materiel_irra, f.materiel_conta].map(id => mats.find(m => m.id === id)).filter(Boolean);
   const rows = ambLignesExport(f).slice(1);
-  const html = `<div class="ph">${logo ? `<img src="${logo}">` : ''}<div><div class="k">Radioprotection</div><h1>Contrôle d'ambiance</h1></div></div>
-    <p><b>Installation :</b> ${esc(inst)} · <b>Local / lieu :</b> ${esc(f.local || '')} · <b>Date :</b> ${UI.date(f.date)} · <b>Opérateur :</b> ${esc(f.operateur || '')}</p>
-    ${M.length ? `<p><b>Matériel :</b> ${M.map(m => `${esc(matLib(m))} (${m.type === 'irradiation' ? 'LD γ ' + ldf(m.ld_gamma) : 'LD α ' + ldf(m.ld_alpha) + ' / β ' + ldf(m.ld_beta) + ', réf. ' + esc(m.ref_radioelement || '—')}, validité ${UI.date(m.date_validite)})`).join(' · ')}</p>` : ''}
+  const html = `<div class="ph">${logo ? `<img src="${logo}">` : ''}<div><div class="k">Radioprotection</div><h1>Contrôle d'ambiance · ${esc(moisLib(f.mois))}</h1></div></div>
+    <p><b>Installation :</b> ${esc(inst)} · <b>Local / lieu :</b> ${esc(f.local || '')} · <b>Agents :</b> ${esc(ambAgents(f).join(', ') || f.operateur || '')} · <b>Statut :</b> ${f.statut === 'valide' ? `validé le ${UI.dateTime(f.valide_le)}${f.valide_par ? ' par ' + esc(f.valide_par) : ''}` : 'en cours'}</p>
+    ${M.length ? `<p><b>Matériel :</b> ${M.map(m => `${esc(matLib(m))} (${m.type === 'irradiation' ? 'LD γ ' + ldf(m.ld_gamma) + ' µSv/h' : 'LD α ' + ldf(m.ld_alpha) + ' / β ' + ldf(m.ld_beta) + ' Bq/cm², réf. ' + esc(m.ref_radioelement || '—')}, validité ${UI.date(m.date_validite)})`).join(' · ')}</p>` : ''}
     <table><thead><tr>${AMB_COLS.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((x, i) => `<td ${i === 5 && x === 'Non' ? 'style="background:#fde2e2;font-weight:700"' : ''}>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table>
     ${f.commentaire ? `<p><b>Commentaire :</b> ${esc(f.commentaire)}</p>` : ''}
     <div class="foot">Édité le ${UI.date(UI.today())} · SPRE Terrain</div>`;

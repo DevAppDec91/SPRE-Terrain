@@ -4,18 +4,22 @@
 <title>Contrôle d'ambiance</title><link rel="stylesheet" href="aide.css"></head>
 <body>
 <h1>Contrôle d'ambiance</h1>
-<p>Une fiche de contrôle d'ambiance regroupe les points de mesure d'un local à une date, avec les appareils utilisés. Le critère et la conformité de chaque point sont calculés automatiquement.</p>
-<h2>Créer une fiche</h2>
+<p>Un contrôle d'ambiance porte sur une installation pour un mois donné. Le critère et la conformité de chaque point sont calculés automatiquement.</p>
+<h2>Les trois boutons</h2>
 <ol>
-<li>Accueil &gt; <span class="b">Contrôle d'ambiance</span> &gt; <span class="b">＋ Nouvelle fiche</span>.</li>
-<li>Choisir l'installation, la date, le local, puis l'appareil d'irradiation et l'appareil de contamination : leurs limites de détection et leur date de validité s'affichent (un appareil hors validité est signalé).</li>
-<li>Saisir les points de mesure (<span class="b">＋ Point de mesure</span> pour en ajouter), puis <span class="b">Enregistrer</span>.</li>
+<li><span class="b">① Nouveau contrôle</span> : débute un contrôle. Il n'est disponible que lorsque le dernier contrôle a été validé (sinon <span class="b">Reprendre le contrôle en cours</span>).</li>
+<li><span class="b">② Enregistrer</span> : enregistre le contrôle en cours dans la base. Un enregistrement automatique a lieu toutes les 10 minutes et en quittant l'écran.</li>
+<li><span class="b">③ Valider le contrôle</span> : clôture le contrôle (installation, agent, appareil et au moins un point exigés ; les points sans mesure et les non-conformités sont rappelés). Plus aucune modification n'est possible ; seul le mode administrateur peut le <span class="b">Repasser en cours</span> (avec motif).</li>
 </ol>
+<h2>En-tête du contrôle</h2>
+<p>Installation, mois et année, local, agents (le premier est l'agent reconnu qui débute le contrôle ; deux autres agents peuvent être ajoutés), appareil d'irradiation et appareil de contamination : leurs limites de détection et leur validité s'affichent. En choisissant l'installation, ses <b>points de contrôle</b> configurés sont repris automatiquement.</p>
+<h2>Saisie des mesures</h2>
+<p>Toucher la case Mesure ouvre un pavé numérique avec le choix de l'unité : <b>µSv/h</b>, <b>mSv/h</b> (convertie en µSv/h pour le critère), <b>Bq/cm²</b>, <b>&lt; Sd α</b> ou <b>&lt; Sd β</b> (inférieur au seuil de décision : conforme, nature alpha ou bêta/gamma imposée). La touche « &lt; » saisit une valeur inférieure à une limite (ex. &lt;0,02).</p>
 <h2>Colonnes du tableau</h2>
 <table>
 <tr><th>Colonne</th><th>Contenu</th></tr>
 <tr><td>1. Repère point de mesure</td><td>RG… pour l'irradiation, F… ou M… pour la contamination.</td></tr>
-<tr><td>2. Mesure</td><td>µSv/h (RG) ou Bq/cm² (F, M). « &lt;0,02 » ou « &lt;LD » : inférieur à la limite de détection.</td></tr>
+<tr><td>2. Mesure</td><td>Valeur et unité (pavé numérique).</td></tr>
 <tr><td>3. Zonage radioprotection</td><td>ZNd, ZS, ZCV ou ZCJ.</td></tr>
 <tr><td>4. Zone attenante</td><td>Oui / Non.</td></tr>
 <tr><td>5. Critère de conformité</td><td>Choisi automatiquement d'après le repère (et le zonage pour RG). Pour F et M, choisir α ou β/γ.</td></tr>
@@ -32,8 +36,10 @@
 <tr><td rowspan="2">F, M (contamination)</td><td>alpha</td><td>&lt; 0,04 Bq/cm²</td></tr>
 <tr><td>bêta / gamma</td><td>&lt; 0,4 Bq/cm²</td></tr>
 </table>
+<h2>Points de contrôle des installations</h2>
+<p>Liste des contrôles &gt; <span class="b">Points de contrôle</span> : import d'un fichier Excel avec une ligne par point et les colonnes <b>Installation</b> (installation concernée), Repère, Zonage, Zone attenante, Critère (alpha / bêta-gamma), Unité, Observation. L'import remplace les points des installations présentes ; <span class="b">Modèle Excel</span> et <span class="b">Exporter</span> sont disponibles.</p>
 <h2>Import et éditions</h2>
-<p><span class="b">Importer Excel</span> lit un tableau aux 7 colonnes ci-dessus (la ligne d'en-tête commence par « Repère ») ; les critères et conformités sont recalculés. <span class="b">Export Excel</span> et <span class="b">PDF</span> éditent la fiche. Une suppression demande un motif.</p>
+<p>Dans un contrôle, <span class="b">Importer Excel</span> lit un tableau aux 7 colonnes (colonne Installation facultative). <span class="b">Export Excel</span> et <span class="b">PDF</span> éditent le contrôle. Tous les résultats sont enregistrés dans la base SQLite et synchronisés avec la base réseau.</p>
 <h2>Matériel de mesure</h2>
 <p>Configuration &gt; Matériel (ou la tuile Matériel de mesure) : désignation, type de mesure (irradiation ou contamination), numéro de série, date de validité ; limite de détection gamma (irradiation) ; limites de détection alpha et bêta et radioélément de référence Co60, Cs137, Am241, Pu239 ou Sr90 (contamination). <span class="b">＋ Ajouter un appareil</span> et <span class="b">Retirer</span> (avec motif).</p>
 <p class="voir">Voir aussi : <a href="zonage.html">Zonage RP</a> · <a href="droits.html">Droits d'accès</a></p>

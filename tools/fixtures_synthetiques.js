@@ -99,3 +99,11 @@ const bdd = [H,
   V({ INSTALLATION: 'BAT 999 - TEST', TYPE: 'IRRADIATION NEUTRON', 'NOM DE LA BALISE': 'NEUTRON-1', Capteur: 'NM', 'RELIEE A UN TCR': 'NON', Kp: 1, S1: '1 LDO', S2: '80 LDO' })
 ];
 ecrire('Voies_synthetique.xlsx', [['BDD', bdd]]);
+
+/* ---- Points de contrôle d'ambiance (colonne Installation) ---- */
+ecrire('Points_ambiance_synthetique.xlsx', [['Points de contrôle', [
+  ['Installation', 'Repère point de mesure', 'Zonage radioprotection', 'Zone attenante (oui/non)', 'Critère (alpha / bêta-gamma)', 'Unité', 'Observation'],
+  ['OSIRIS', 'RG1', 'ZNd', 'Non', '', 'µSv/h', 'Entrée'],
+  ['OSIRIS', 'RG2', 'ZS', 'Oui', '', 'µSv/h', 'Couloir'],
+  ['OSIRIS', 'F1', 'ZS', 'Non', 'alpha', 'Bq/cm²', 'Frottis sol'],
+  ['OSIRIS', 'M1', 'ZS', 'Non', 'bêta-gamma', 'Bq/cm²', 'Paillasse']]]]);

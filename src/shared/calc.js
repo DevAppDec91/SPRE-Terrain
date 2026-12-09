@@ -213,9 +213,21 @@
     }
     return { type: null, seuil: null, unite: '', lib: 'Repère sans critère (RG, F ou M attendu)' };
   }
-  /* conformité : mesure strictement inférieure au seuil. « < x » (inférieur à la limite de détection x) ou « <LD » : conforme si x ≤ seuil */
-  function conformeAmbiance(mesure, crit) {
+  /* Unités de saisie d'une mesure. « < Sd α » / « < Sd β » : résultat inférieur au seuil de décision (contamination). */
+  const UNITES_AMBIANCE = ['µSv/h', 'mSv/h', 'Bq/cm²', '<Sd α', '<Sd β'];
+  const uniteDefaut = repere => typeAmbiance(repere) === 'irra' ? 'µSv/h' : typeAmbiance(repere) === 'conta' ? 'Bq/cm²' : '';
+  /* nature de contamination imposée par l'unité (< Sd α → alpha, < Sd β → bêta/gamma), sinon le choix de la ligne */
+  const natureAmbiance = (unite, nature) => unite === '<Sd α' ? 'a' : unite === '<Sd β' ? 'bg' : nature;
+  /* conformité : mesure strictement inférieure au seuil. « < x » (inférieur à la limite de détection x) ou « <LD » : conforme si x ≤ seuil.
+     unite : µSv/h ou mSv/h (irradiation, mSv/h converti), Bq/cm² ou < Sd α / β (contamination). Unité incohérente avec le repère : indéterminé. */
+  function conformeAmbiance(mesure, crit, unite) {
     if (!crit || crit.seuil === null || crit.seuil === undefined) return null;
+    if (unite) {
+      if (crit.type === 'conta' && /^<Sd/.test(unite)) return true;
+      if (crit.type === 'irra' && !/Sv\/h$/.test(unite)) return null;
+      if (crit.type === 'conta' && unite !== 'Bq/cm²') return null;
+      if (unite === 'mSv/h') { const v = num(String(mesure ?? '').replace(/^[<>≤]\s*/, '')); if (v === null) return null; return /^</.test(String(mesure).trim()) ? v * 1000 <= crit.seuil : v * 1000 < crit.seuil; }
+    }
     const t = String(mesure ?? '').trim();
     if (!t) return null;
     if (/^<\s*(LD|SD)?\s*$/i.test(t)) return true;
@@ -224,5 +236,5 @@
     return inf ? v <= crit.seuil : v < crit.seuil;
   }
 
-  return { num, dateMs, periodeAuto, profilEffectif, calcSuivi, zoneRP, ZONES, parseF12, typeAmbiance, critereAmbiance, conformeAmbiance, SEUILS_IRRA, SEUILS_CONTA };
+  return { num, dateMs, periodeAuto, profilEffectif, calcSuivi, zoneRP, ZONES, parseF12, typeAmbiance, critereAmbiance, conformeAmbiance, SEUILS_IRRA, SEUILS_CONTA, UNITES_AMBIANCE, uniteDefaut, natureAmbiance };
 });

@@ -14,6 +14,8 @@
 <p>Si deux tablettes ont modifié la même ligne hors réseau, la modification la plus récente l'emporte ; l'autre version est conservée dans l'<a href="tracabilite.html">historique</a> et un message signale le conflit.</p>
 <h2>Horloge</h2>
 <p>Les modifications sont datées par une horloge qui tient compte des autres tablettes. Un écart de plus de 5 minutes entre l'heure de la tablette et celle du serveur est signalé dans Configuration &gt; Base de données : régler alors l'heure de Windows.</p>
+<h2>Fichiers en lecture seule</h2>
+<p>Les fichiers de base (base réseau, base locale de la tablette, sauvegardes) portent l'attribut Windows <b>lecture seule</b> : un autre logiciel ou une manipulation dans l'Explorateur ne peut pas les modifier par erreur. L'application lève l'attribut le temps de son propre enregistrement. Toutes les tablettes doivent être en version 1.10.0 ou plus : une version plus ancienne ne peut plus écrire dans la base réseau (elle reste en mode local).</p>
 <h2>Sauvegardes</h2>
 <p>Une copie quotidienne de la base réseau est faite dans le dossier <code>sauvegardes</code> à côté du fichier (30 jours conservés).</p>
 <p class="voir">Voir aussi : <a href="wifi.html">WiFi</a> · <a href="depannage.html">Dépannage</a></p>

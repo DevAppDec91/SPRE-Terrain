@@ -196,3 +196,11 @@ button.op-sel.admin{background:#b45309}
 #b-admin.on{background:#b45309;color:#fff}
 .ro-bandeau{margin:-18px -18px 14px;background:#fff7e0;border-bottom:1px solid #f0d27a;color:#7a5600;padding:8px 18px;font-size:14px}
 body.ro [data-ro-masque]{display:none!important}
+/* pavé numérique de saisie des mesures (contrôle d'ambiance) */
+.pave-aff{font-size:30px;font-weight:700;text-align:right;background:var(--field);border:1px solid var(--line);border-radius:12px;padding:10px 16px;margin-bottom:10px;min-height:56px}
+.pave{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.pave .btn{min-height:58px;font-size:22px;justify-content:center}
+.pave .btn[data-t="<"],.pave .btn[data-t="C"]{font-size:16px}
+.pave-u{flex-wrap:wrap}
+.pave-u button{min-width:86px}
+table.amb .btn.mes{min-height:44px}

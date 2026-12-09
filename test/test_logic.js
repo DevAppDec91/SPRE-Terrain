@@ -162,6 +162,8 @@ if (fs.existsSync(PSAC)) {
   const ag = A.save('agents', { nom: 'Curie', prenom: 'Marie', matricule: '001', installations: ['i1'] });
   let s = await A.sync('test'); ok(s.ok && s.envoyees === 2, 'A envoie la ligne et son historique');
   s = await B.sync('test'); ok(s.ok && s.recues === 2 && B.get('agents', ag.id).nom === 'Curie', 'B reçoit l\'agent');
+  { A.flush(); const ro = f => (fs.statSync(f).mode & 0o222) === 0;
+    ok(ro(net) && ro(path.join(tmp, 'a.sqlite')), 'fichiers de base (réseau et local) en lecture seule entre deux enregistrements'); }
   ok(Array.isArray(B.get('agents', ag.id).installations), 'colonne JSON relue');
   // modifications hors réseau sur les deux postes, puis reconnexion
   B.netPath = path.join(tmp, 'absent', 'x.sqlite');
@@ -249,6 +251,12 @@ Il existe 1 interface sur le système :
     ok(t('F1', '', 'a', '0,03')[0] === 0.04 && t('M2', '', 'bg', '0,5')[1] === false && t('F3', 'ZS', undefined, '0,39')[0] === 0.4, 'ambiance : F/M alpha 0,04 · bêta/gamma 0,4 (défaut)');
     ok(t('F1', '', 'a', '<0,02')[1] === true && t('F1', '', 'bg', '<LD')[1] === true && t('F1', '', 'a', '<0,05')[1] === false, 'ambiance : valeurs « < LD »');
     ok(t('X1', 'ZS', 0, '1')[1] === null && t('RG1', '', 0, '1')[1] === null && t('RG1', 'ZS', 0, '')[1] === null, 'ambiance : sans critère ou sans mesure → indéterminé');
+  }
+  {
+    const c = Calc.critereAmbiance('RG1', 'ZS'), f = Calc.critereAmbiance('F1', '', Calc.natureAmbiance('<Sd α', 'bg'));
+    ok(Calc.conformeAmbiance('0,002', c, 'mSv/h') === true && Calc.conformeAmbiance('0,0025', c, 'mSv/h') === false, 'ambiance : mSv/h converti en µSv/h');
+    ok(f.seuil === 0.04 && Calc.conformeAmbiance('', f, '<Sd α') === true && Calc.conformeAmbiance('1', c, 'Bq/cm²') === null, 'ambiance : < Sd α/β conforme, unité incohérente indéterminée');
+    ok(Calc.uniteDefaut('rg4') === 'µSv/h' && Calc.uniteDefaut('M2') === 'Bq/cm²', 'ambiance : unité par défaut selon le repère');
   }
   // ---- droits par profil
   {

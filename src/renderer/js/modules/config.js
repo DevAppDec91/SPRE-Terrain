@@ -300,9 +300,12 @@ async function cfgDroits(pane) {
     <div class="card"><h3>Agents et identifiants Windows</h3>
       ${UI.table([{ l: 'Agent', f: a => esc(Ref.agentNom(a)) }, { l: 'Identifiant Windows', f: a => a.identifiant ? esc(a.identifiant) : `<span class="muted">${a.matricule ? 'matricule ' + esc(a.matricule) : '—'}</span>` },
         { l: 'Profil', f: a => a.modification ? esc(P[2].nom) : esc(P[1].nom) }], agents, { empty: 'Aucun agent.' })}
-      <p class="muted small">Identifiant et autorisation de modification : fiche de l'agent (Référentiel → Agents).</p></div>
+      <p class="muted small">Identifiant et autorisation de modification : fiche de l'agent (Référentiel → Agents).</p>
+      <div class="bar" style="margin:0"><button class="btn" id="d-exp" data-ro-ok="1">Exporter les agents et les droits (Excel)</button>${App.peut('agents') || admin ? '<button class="btn" id="d-imp" data-ro-ok="1">Importer les agents et les droits (Excel)</button>' : ''}</div></div>
     ${admin ? `<div class="card"><h3>Mot de passe administrateur</h3><div class="form"><div class="fld"><label for="d-m1">Nouveau mot de passe</label><input id="d-m1" type="password" autocomplete="off" data-ro-ok="1"></div><div class="fld"><label for="d-m2">Confirmation</label><input id="d-m2" type="password" autocomplete="off" data-ro-ok="1"></div></div>
       <div class="bar" style="margin-top:12px"><span class="sp"></span><button class="btn" id="d-mdp" data-ro-ok="1">Changer le mot de passe</button></div></div>` : ''}`;
+  $('#d-exp', pane).onclick = () => exporterAgentsDroits(d.matrice);
+  if ($('#d-imp', pane)) $('#d-imp', pane).onclick = () => importerAgentsDroits(admin);
   if (!admin) return;
   $('#d-def', pane).onclick = () => { const D = Droits.matrice(); $$('select[data-o]', pane).forEach(s => { s.value = D[s.dataset.o][s.dataset.p]; }); UI.toast('Valeurs par défaut affichées : « Enregistrer les droits » pour les appliquer.'); };
   $('#d-save', pane).onclick = async () => {
@@ -315,4 +318,53 @@ async function cfgDroits(pane) {
     if (x !== y) return UI.toast('Les deux saisies diffèrent.', 'bad');
     try { await api.adminDefinir(x); $('#d-m1', pane).value = $('#d-m2', pane).value = ''; UI.toast('Mot de passe administrateur changé.', 'ok'); } catch (e) { UI.toast(UI.errMsg(e), 'bad'); }
   };
+}
+
+/* ---------- Agents et droits : export / import Excel ---------- */
+const DROITS_PROFILS = Droits.PROFILS.filter(p => p.id !== 'admin');
+function exporterAgentsDroits(M) {
+  const ag = ConfImport.exporter(refData()).find(sh => sh.name === 'Agents');
+  const dr = [['Code onglet', 'Onglet', ...DROITS_PROFILS.map(p => p.nom)], ...Object.entries(Droits.ONGLETS).map(([o, x]) => [o, x[0], ...DROITS_PROFILS.map(p => Droits.NIVEAUX[M[o][p.id]])])];
+  api.writeExcel('Agents_et_droits_SPRE_Terrain_' + UI.today() + '.xlsx', [
+    { name: 'Agents', rows: ag.rows, cols: ag.rows[0].map(h => Math.max(12, Math.min(40, String(h).length + 2))) },
+    { name: 'Droits', rows: dr, cols: [16, 38, ...DROITS_PROFILS.map(() => 22)] }]);
+}
+/* feuille « Droits » : code onglet (ou libellé) puis un niveau par profil (Aucun accès / Consultation / Saisie, ou 0 / 1 / 2) */
+function lireDroits(sheets) {
+  const sh = (sheets || []).find(s => /droit/i.test(s.name)); if (!sh) return null;
+  const R = sh.rows || [], h = R.findIndex(r => (r || []).some(c => /onglet/i.test(String(c ?? '')))); if (h < 0) return null;
+  const H = R[h].map(c => UI.norm(c));
+  const cols = DROITS_PROFILS.map(p => ({ p: p.id, i: H.findIndex(x => x === UI.norm(p.nom) || x === p.id) }));
+  const niv = v => { const t = UI.norm(v); if (t === '' ) return undefined; if (/^(2|saisie)/.test(t)) return 2; if (/^(1|consult)/.test(t)) return 1; if (/^(0|aucun)/.test(t)) return 0; return undefined; };
+  const M = {}, erreurs = [];
+  for (const r of R.slice(h + 1)) {
+    const k = String((r || [])[0] ?? '').trim(), lib = String((r || [])[1] ?? '').trim(); if (!k && !lib) continue;
+    const o = Droits.ONGLETS[k] ? k : Object.keys(Droits.ONGLETS).find(x => UI.norm(Droits.ONGLETS[x][0]) === UI.norm(lib) || UI.norm(Droits.ONGLETS[x][0]) === UI.norm(k));
+    if (!o) { erreurs.push('onglet inconnu : ' + (k || lib)); continue; }
+    M[o] = {};
+    for (const c of cols) if (c.i >= 0) { const n = niv(r[c.i]); if (n !== undefined) M[o][c.p] = n; else if (String(r[c.i] ?? '').trim()) erreurs.push(`${o} / ${c.p} : niveau « ${r[c.i]} » non reconnu`); }
+  }
+  return { M, erreurs, n: Object.keys(M).length };
+}
+async function importerAgentsDroits(admin) {
+  const x = await lireExcel(); if (!x) return;
+  await Ref.load();
+  const agSheets = x.sheets.filter(s => /agent/i.test(s.name));
+  const r = agSheets.length ? ConfImport.plan(agSheets, refData(), () => crypto.randomUUID()) : { ops: [], errors: [], counts: {} };
+  const ops = r.ops.filter(o => o.table === 'agents');
+  const dr = lireDroits(x.sheets);
+  if (!ops.length && !dr) return UI.info('Import impossible', '<p>Le fichier doit contenir une feuille « Agents » (format du modèle de configuration) et / ou une feuille « Droits » (Code onglet, Onglet, un niveau par profil).</p>');
+  const c = r.counts.agents || { crees: 0, maj: 0 };
+  const peutAgents = App.peut('agents') || admin;
+  UI.modal({ title: 'Import des agents et des droits · ' + x.name, wide: true, body: `
+    <div class="kv"><span>Agents</span><span>${ops.length ? `${c.crees} création(s), ${c.maj} mise(s) à jour${peutAgents ? '' : ' — <b>non autorisé pour votre profil</b>'}` : 'aucune feuille « Agents »'}</span>
+    <span>Droits</span><span>${dr ? `${dr.n} onglet(s)${admin ? ' : le tableau des droits sera remplacé' : ' — <b>mode administrateur nécessaire</b> (ignorés)'}` : 'aucune feuille « Droits »'}</span></div>
+    ${[...r.errors, ...(dr ? dr.erreurs : [])].length ? `<ul class="alerts" style="margin-top:12px">${[...r.errors, ...(dr ? dr.erreurs : [])].slice(0, 40).map(e => `<li class="bad">${esc(e)}</li>`).join('')}</ul>` : ''}`,
+    buttons: [{ label: 'Annuler' }, { label: 'Importer', cls: 'pri', onClick: async () => {
+      try {
+        if (ops.length && peutAgents) await api.saveMany('agents', ops.map(o => o.obj));
+        if (dr && admin) { const cur = (await api.droits()).matrice; for (const [o, v] of Object.entries(dr.M)) Object.assign(cur[o], v); await api.droitsSet(cur); }
+        await Ref.load(); App.fillOperators(); UI.toast('Import terminé.', 'ok'); App.render();
+      } catch (e) { UI.toast(UI.errMsg(e), 'bad'); return false; }
+    } }] }).el.dataset.roOk = 1;
 }

@@ -30,7 +30,10 @@ const SCHEMA = {
   /* matériel de mesure : type « irradiation » (LD gamma) ou « contamination » (LD alpha, LD bêta, radioélément de référence) */
   materiels:     { cols: ['designation', 'type', 'numero_serie', 'date_validite', 'ld_gamma', 'ld_alpha', 'ld_beta', 'ref_radioelement', 'commentaire', 'actif'], json: [] },
   /* contrôle d'ambiance : une fiche (installation, date, matériel) et ses points de mesure (lignes) */
-  ambiance:      { cols: ['installation_id', 'date', 'local', 'operateur', 'materiel_irra', 'materiel_conta', 'lignes', 'commentaire'], json: ['lignes'] },
+  ambiance:      { cols: ['installation_id', 'date', 'local', 'operateur', 'materiel_irra', 'materiel_conta', 'lignes', 'commentaire',
+                          'mois', 'agents', 'statut', 'valide_par', 'valide_le'], json: ['lignes', 'agents'] },
+  /* configuration des points de contrôle d'ambiance d'une installation (importée d'Excel) : reprise dans chaque nouveau contrôle */
+  ambiance_points: { cols: ['installation_id', 'repere', 'zonage', 'attenante', 'nature', 'unite', 'observation', 'ordre'], json: [] },
   /* Historique des modifications (traçabilité) : une ligne par création / modification / suppression / conflit,
      jamais modifiée ensuite. Remarque : suivi.emissaire_id contient l'identifiant d'un émissaire OU d'une balise. */
   historique:    { cols: ['table_nom', 'ligne_id', 'action', 'auteur', 'poste', 'motif', 'avant', 'apres'], json: ['avant', 'apres'] }
@@ -263,7 +266,9 @@ class Store {
   _writeLocal() {
     const tmp = this.localPath + '.tmp';
     fs.writeFileSync(tmp, Buffer.from(this.db.export()));
+    ouvrirEcriture(this.localPath);
     fs.renameSync(tmp, this.localPath);
+    lectureSeule(this.localPath);
   }
   flush() { clearTimeout(this._saveTimer); if (this.db) this._writeLocal(); }
   _emit() { this.status.netPath = this.netPath; this.onStatus(Object.assign({}, this.status)); }
@@ -339,8 +344,10 @@ class Store {
         await backupDaily(this.netPath);
         const tmp = this.netPath + '.tmp-' + this.deviceId;
         await withTimeout(fsp.writeFile(tmp, Buffer.from(net.export())), 30000);
+        await ouvrirEcritureAsync(this.netPath);
         await withTimeout(fsp.rename(tmp, this.netPath), 10000);
       }
+      await lectureSeuleAsync(this.netPath);
       net.close();
       this._netStat = await withTimeout(fsp.stat(this.netPath), 5000).then(s => ({ mtimeMs: s.mtimeMs, size: s.size })).catch(() => null);
       this.status.lastSync = new Date().toISOString();
@@ -394,6 +401,13 @@ async function acquireLock(lock, who) {
   }
   return false;
 }
+/* Fichiers de base en LECTURE SEULE (attribut Windows) : ni un autre logiciel ni une manipulation dans l'Explorateur
+   ne peuvent les modifier ou les écraser par erreur. L'application lève l'attribut le temps de son propre
+   enregistrement (remplacement atomique du fichier), puis le remet. */
+function lectureSeule(p) { try { if (fs.existsSync(p)) fs.chmodSync(p, 0o444); } catch (e) { /* partage sans gestion des attributs */ } }
+function ouvrirEcriture(p) { try { if (fs.existsSync(p)) fs.chmodSync(p, 0o666); } catch (e) {} }
+const lectureSeuleAsync = p => fsp.chmod(p, 0o444).catch(() => {});
+const ouvrirEcritureAsync = p => fsp.chmod(p, 0o666).catch(() => {});
 async function backupDaily(netPath) {
   try {
     if (!fs.existsSync(netPath)) return;
@@ -403,9 +417,10 @@ async function backupDaily(netPath) {
     if (fs.existsSync(dest)) return;
     await fsp.mkdir(dir, { recursive: true });
     await fsp.copyFile(netPath, dest);
+    await lectureSeuleAsync(dest);
     // conserve 30 sauvegardes
     const files = (await fsp.readdir(dir)).filter(f => f.endsWith('.sqlite')).sort();
-    for (const f of files.slice(0, Math.max(0, files.length - 30))) await fsp.unlink(path.join(dir, f)).catch(() => {});
+    for (const f of files.slice(0, Math.max(0, files.length - 30))) { const x = path.join(dir, f); await ouvrirEcritureAsync(x); await fsp.unlink(x).catch(() => {}); }
   } catch (e) { /* sauvegarde facultative */ }
 }
 

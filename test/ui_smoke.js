@@ -190,27 +190,40 @@ const errors = [];
   await win.click('#m-new'); await win.fill('.modal [data-k=designation]', 'CoMo 170'); await win.click('.modal [data-k=type] >> text=Contamination'); await win.fill('.modal [data-k=numero_serie]', 'CT-002');
   await win.fill('.modal [data-k=date_validite]', '2020-01-01'); await win.fill('.modal [data-k=ld_alpha]', '0,01'); await win.fill('.modal [data-k=ld_beta]', '0,1'); await win.click('.modal [data-k=ref_radioelement] >> text=Cs137');
   await win.click('.modal .btn.pri'); await win.waitForTimeout(400); await shot('28_materiel');
-  // contrôle d'ambiance : critères et conformité automatiques
-  await win.click('#b-home'); await win.click('[data-go=ambiance]'); await win.click('#a-new'); await win.waitForSelector('#f-L');
-  await win.selectOption('#f-head [data-k=installation_id]', { label: 'OSIRIS' }); await win.fill('#f-head [data-k=local]', 'Hall 1');
-  await win.selectOption('#f-head [data-k=materiel_irra]', { index: 1 }); await win.selectOption('#f-head [data-k=materiel_conta]', { index: 1 });
-  const pt = async (i, rep, mes, zone, alpha) => {
-    if (i) await win.click('#f-add');
-    await win.fill(`#f-L tr[data-i="${i}"] [data-c=repere]`, rep); await win.fill(`#f-L tr[data-i="${i}"] [data-c=mesure]`, mes);
-    if (zone) await win.selectOption(`#f-L tr[data-i="${i}"] [data-c=zonage]`, zone);
-    if (alpha) await win.click(`#f-L tr[data-i="${i}"] [data-c=nature] >> text=α`);
+  // contrôle d'ambiance : points de l'installation importés (colonne Installation), pavé numérique + unité, enregistrement, validation
+  await win.click('#b-home'); await win.click('[data-go=ambiance]'); await win.waitForSelector('#a-pts');
+  await mockOpen(FX('Points_ambiance_synthetique.xlsx')); await win.click('#a-pts'); await win.click('.modal .btn.pri >> text=Importer (Excel)');
+  await win.waitForSelector('.modal >> text=Importer 4 point(s)'); await win.click('.modal .btn.pri >> text="Importer"'); await win.waitForTimeout(800);
+  await win.click('#a-new'); await win.waitForSelector('#f-L');
+  if (!/CURIE/.test(await win.$eval('#h-ag0', s => s.options[s.selectedIndex].text))) throw new Error("l'agent reconnu n'est pas le premier agent du contrôle");
+  await win.selectOption('#h-inst', { label: 'OSIRIS' }); await win.waitForSelector('#f-L tr[data-i="3"]');
+  await win.fill('#h-local', 'Hall 1'); await win.selectOption('#h-mi', { index: 1 }); await win.selectOption('#h-mc', { index: 1 });
+  const mesure = async (i, touches, unite) => {
+    await win.click(`#f-L [data-mes="${i}"]`); await win.waitForSelector('.modal .pave');
+    for (const t of touches) await win.click(`.modal .pave [data-t="${t}"]`);
+    if (unite) await win.click(`.modal .pave-u [data-u="${unite}"]`);
+    await win.click('.modal .btn.pri');
   };
-  await pt(0, 'RG1', '0,3', 'ZNd'); await pt(1, 'RG2', '3', 'ZS'); await pt(2, 'F1', '0,05', '', true); await pt(3, 'M1', '0,2', '');
+  await mesure(0, ['0', ',', '3']); await mesure(1, ['0', ',', '0', '0', '3'], 'mSv/h'); await mesure(2, ['0', ',', '0', '5']); await mesure(3, [], '<Sd β');
   const conf = await win.$$eval('#f-L tr', T => T.map(tr => tr.cells[5].textContent.trim()));
-  console.log("contrôle d'ambiance, conformités :", conf.join(' '), '·', await win.textContent('#f-mat'));
+  console.log("contrôle d'ambiance, conformités :", conf.join(' '), '·', (await win.$$eval('#f-L [data-mes]', B => B.map(b => b.textContent.trim()))).join(' | '));
   if (conf.join() !== 'OUI,NON,NON,OUI') throw new Error('conformités inattendues : ' + conf);
-  await shot('29_ambiance'); await win.click('#f-save'); await win.waitForSelector('.modal .btn.pri'); await win.click('.modal .btn.pri');   // validité dépassée : confirmer
-  await win.waitForSelector('#f-del'); await win.click('#f-xl'); await win.waitForTimeout(500);
+  await shot('29_ambiance');
+  await win.click('#f-save'); await win.waitForSelector('#f-etat >> text=Enregistré');
+  if (!await win.$('#f-new[disabled]')) throw new Error('« Nouveau contrôle » actif avant la validation');
+  await win.click('#f-val'); await win.waitForSelector('.modal >> text=Valider et clôturer'); await win.click('.modal .btn.pri >> text=Valider et clôturer');
+  await win.waitForSelector('#f-etat >> text=clôturé'); await win.waitForSelector('#f-new:not([disabled])');
+  if (!await win.$('#h-inst[disabled]')) throw new Error('contrôle validé encore modifiable');
+  // en mode administrateur, la base refuse la modification d'un contrôle validé sans le repasser en cours ? (admin : autorisé) ; hors admin : refusé
+  await win.click('#f-xl'); await win.waitForTimeout(500); await shot('29b_ambiance_valide');
   // droits : tableau (admin) puis retour au profil hors liste
   await win.click('#b-home'); await win.click('[data-go=config]'); await win.click('.tabs button[data-t=droits]'); await win.waitForSelector('#d-save'); await shot('30_droits');
   await win.click('#b-admin'); await win.click('.modal .btn.pri'); await win.waitForSelector('#b-ident:not(.admin)');
   await win.click('#b-home'); await win.waitForTimeout(300);
   if (!/CURIE/.test(await win.textContent('#b-ident')) || !await win.$('[data-go=suivi]') || await win.$('[data-go=config][data-p*=maj]')) throw new Error('profil agent attendu après le mode administrateur');
+  const refusVal = await win.evaluate(async () => { const a = (await api.list('ambiance'))[0]; return api.save('ambiance', { id: a.id, local: 'modifié' }).then(() => 'accepté', e => String(e.message)); });
+  if (!/validé/.test(refusVal)) throw new Error('modification d\'un contrôle validé non refusée : ' + refusVal);
+  await win.click('[data-go=config]'); await win.click('.tabs button[data-t=droits]'); await win.click('#d-exp'); await win.waitForTimeout(500);
   // l'agent retiré de la liste (compte inconnu) : consultation seulement
   await win.evaluate(async () => { await api.adminConnexion('motdepasse1'); const a = (await api.list('agents'))[0]; await api.save('agents', { id: a.id, identifiant: 'autre' }); await api.adminDeconnexion(); });
   await win.evaluate(() => App.fillOperators()); await win.waitForSelector('#b-ident.visiteur');

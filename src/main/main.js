@@ -237,9 +237,15 @@ h('droits:set', (m) => {
 
 h('db:list', (t, o) => store.list(t, o));
 h('db:get', (t, id) => store.get(t, id));
-h('db:save', (t, o, ctx) => { exigerTable(t, o); return store.save(t, o, ctx); });
-h('db:saveMany', (t, l, ctx) => { for (const o of l || []) exigerTable(t, o); return store.saveMany(t, l, ctx); });
-h('db:remove', (t, id, ctx) => { exigerTable(t, t === 'imports' ? store.get(t, id) : null); return store.remove(t, id, ctx); });
+/* contrôle d'ambiance validé : clôturé, plus modifiable ; seul le mode administrateur peut le repasser « en cours » */
+function exigerAmbianceOuverte(t, o, suppression) {
+  if (t !== 'ambiance' || !o || !o.id) return;
+  const cur = store.get('ambiance', o.id);
+  if (cur && cur.statut === 'valide') exiger(adminActif() && (suppression || o.statut === 'en_cours' || o.statut === undefined), 'modifier un contrôle d\'ambiance validé (mode administrateur : « Repasser en cours »)');
+}
+h('db:save', (t, o, ctx) => { exigerTable(t, o); exigerAmbianceOuverte(t, o); return store.save(t, o, ctx); });
+h('db:saveMany', (t, l, ctx) => { for (const o of l || []) { exigerTable(t, o); exigerAmbianceOuverte(t, o); } return store.saveMany(t, l, ctx); });
+h('db:remove', (t, id, ctx) => { exigerTable(t, t === 'imports' ? store.get(t, id) : null); exigerAmbianceOuverte(t, { id }, true); return store.remove(t, id, ctx); });
 h('db:historique', (o) => store.historique(o));
 /* code PIN des opérateurs : dérivation lente (PBKDF2), sel = identifiant de l'agent */
 const crypto = require('crypto');

@@ -57,7 +57,7 @@
     agents: 'agents', groupes: 'agents', types: 'types', config: 'config' };
   /* tables de la base → onglets autorisés à les modifier (l'un d'eux en saisie suffit) */
   const TABLES = {
-    suivi: ['suivi', 'planning'], requalifs: ['requalifs'], ambiance: ['ambiance'], zonage: ['zonage'],
+    suivi: ['suivi', 'planning'], requalifs: ['requalifs'], ambiance: ['ambiance'], ambiance_points: ['ambiance'], zonage: ['zonage'],
     installations: ['installations'], emissaires: ['installations'], balises: ['installations'],
     agents: ['agents'], groupes: ['agents'], types_surveillance: ['types'], materiels: ['materiel']
   };
