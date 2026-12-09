@@ -7,12 +7,12 @@
 <p>Un contrôle d'ambiance porte sur une installation pour un mois donné. Le critère et la conformité de chaque point sont calculés automatiquement.</p>
 <h2>Les trois boutons</h2>
 <ol>
-<li><span class="b">① Nouveau contrôle</span> : débute un contrôle. Il n'est disponible que lorsque le dernier contrôle a été validé (sinon <span class="b">Reprendre le contrôle en cours</span>).</li>
+<li><span class="b">① Nouveau contrôle</span> : débute un contrôle. Pour une installation, il n'est disponible que lorsque son dernier contrôle a été validé (un seul contrôle en cours par installation ; les autres installations ne sont pas bloquées) (sinon <span class="b">Reprendre le contrôle en cours</span>).</li>
 <li><span class="b">② Enregistrer</span> : enregistre le contrôle en cours dans la base. Un enregistrement automatique a lieu toutes les 10 minutes et en quittant l'écran.</li>
 <li><span class="b">③ Valider le contrôle</span> : clôture le contrôle (installation, agent, appareil et au moins un point exigés ; les points sans mesure et les non-conformités sont rappelés). Plus aucune modification n'est possible ; seul le mode administrateur peut le <span class="b">Repasser en cours</span> (avec motif).</li>
 </ol>
 <h2>En-tête du contrôle</h2>
-<p>Installation, mois et année, local, agents (le premier est l'agent reconnu qui débute le contrôle ; deux autres agents peuvent être ajoutés), appareil d'irradiation et appareil de contamination : leurs limites de détection et leur validité s'affichent. En choisissant l'installation, ses <b>points de contrôle</b> configurés sont repris automatiquement.</p>
+<p>Mois et année, installation, agents (le premier est l'agent reconnu qui débute le contrôle ; deux autres agents peuvent être ajoutés), appareil d'irradiation et appareil de contamination : seuls les appareils en service dont la date de validité n'est pas dépassée sont proposés ; leurs limites de détection s'affichent. En choisissant l'installation, ses <b>points de contrôle</b> configurés sont repris automatiquement.</p>
 <h2>Saisie des mesures</h2>
 <p>Toucher la case Mesure ouvre un pavé numérique avec le choix de l'unité : <b>µSv/h</b>, <b>mSv/h</b> (convertie en µSv/h pour le critère), <b>Bq/cm²</b>, <b>&lt; Sd α</b> ou <b>&lt; Sd β</b> (inférieur au seuil de décision : conforme, nature alpha ou bêta/gamma imposée). La touche « &lt; » saisit une valeur inférieure à une limite (ex. &lt;0,02).</p>
 <h2>Colonnes du tableau</h2>

@@ -239,9 +239,15 @@ h('db:list', (t, o) => store.list(t, o));
 h('db:get', (t, id) => store.get(t, id));
 /* contrôle d'ambiance validé : clôturé, plus modifiable ; seul le mode administrateur peut le repasser « en cours » */
 function exigerAmbianceOuverte(t, o, suppression) {
-  if (t !== 'ambiance' || !o || !o.id) return;
-  const cur = store.get('ambiance', o.id);
+  if (t !== 'ambiance' || !o) return;
+  const cur = o.id ? store.get('ambiance', o.id) : null;
   if (cur && cur.statut === 'valide') exiger(adminActif() && (suppression || o.statut === 'en_cours' || o.statut === undefined), 'modifier un contrôle d\'ambiance validé (mode administrateur : « Repasser en cours »)');
+  // un seul contrôle en cours par installation : vérifié à la création, au changement d'installation et à la réouverture
+  // (un contrôle déjà en cours reste modifiable même si une autre tablette hors réseau en a ouvert un second)
+  const inst = o.installation_id || (cur && cur.installation_id), statut = o.statut || (cur && cur.statut);
+  const ouverture = !cur || cur.statut === 'valide' || (o.installation_id && o.installation_id !== cur.installation_id);
+  if (!suppression && ouverture && inst && statut !== 'valide' && store.list('ambiance').some(x => x.installation_id === inst && x.id !== o.id && x.statut !== 'valide'))
+    throw new Error('Un contrôle d\'ambiance est déjà en cours pour cette installation : il doit être validé avant d\'en débuter un nouveau.');
 }
 h('db:save', (t, o, ctx) => { exigerTable(t, o); exigerAmbianceOuverte(t, o); return store.save(t, o, ctx); });
 h('db:saveMany', (t, l, ctx) => { for (const o of l || []) { exigerTable(t, o); exigerAmbianceOuverte(t, o); } return store.saveMany(t, l, ctx); });

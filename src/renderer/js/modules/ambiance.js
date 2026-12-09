@@ -25,8 +25,10 @@ function ambBilan(f) {
 const ldf = x => x === null || x === undefined || x === '' ? '—' : UI.fmt(+x, 4);
 function matLib(m) { return m ? `${m.designation || 'Appareil'}${m.numero_serie ? ' n° ' + m.numero_serie : ''}` : ''; }
 function matPerime(m, date) { return m && m.date_validite && m.date_validite < (date || UI.today()); }
+/* appareil sélectionnable : en service et date de validité renseignée et non dépassée */
+const matValide = (m, date) => m && m.actif !== 0 && m.actif !== false && !!m.date_validite && m.date_validite >= (date || UI.today());
+const enCoursDe = (L, inst) => L.find(f => f.installation_id === inst && f.statut !== 'valide');
 const ambAgents = f => (f.agents || []).map(id => Ref.agentNom(Ref.agentOf(id))).filter(Boolean);
-const ambDernier = L => L.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.updated_at || '').localeCompare(String(a.updated_at || '')))[0];
 const statutBadge = f => f.statut === 'valide' ? '<span class="badge b-ok">Validé</span>' : '<span class="badge b-warn">En cours</span>';
 
 App.route('ambiance', {
@@ -36,19 +38,20 @@ App.route('ambiance', {
     if (p.id) return ficheAmbiance(v, p.id === 'new' ? null : await api.get('ambiance', p.id));
     const [fiches, mats, pts] = await Promise.all([api.list('ambiance'), api.list('materiels'), api.list('ambiance_points')]);
     fiches.sort((a, b) => String(b.mois || '').localeCompare(String(a.mois || '')) || String(b.date || '').localeCompare(String(a.date || '')));
-    const dernier = ambDernier(fiches), enCours = dernier && dernier.statut !== 'valide';
+    const enCoursL = fiches.filter(f => f.statut !== 'valide');
+    const instF = p.inst || '', ecF = instF ? enCoursDe(fiches, instF) : null;
     v.innerHTML = `<div class="wrap"><div class="bar">
         <select id="a-inst" data-kb="none" style="max-width:320px"><option value="">Toutes les installations</option>${Ref.inst.map(i => `<option value="${esc(i.id)}" ${p.inst === i.id ? 'selected' : ''}>${esc(i.nom)}</option>`).join('')}</select>
         <span class="sp"></span><button class="btn" id="a-pts" data-ro-ok="1">Points de contrôle (${pts.length})</button>
-        ${enCours ? `<button class="btn pri" id="a-rep" data-ro-ok="1">Reprendre le contrôle en cours</button>` : ''}
-        <button class="btn ${enCours ? '' : 'pri'}" id="a-new" ${enCours ? 'disabled title="Le dernier contrôle doit être validé avant d\'en débuter un nouveau."' : ''}>＋ Nouveau contrôle</button></div>
-      ${enCours ? `<p class="muted small" style="margin-top:0">Contrôle en cours : ${esc((Ref.instOf(dernier.installation_id) || {}).nom || 'installation à choisir')} · ${esc(moisLib(dernier.mois))}. « Nouveau contrôle » sera disponible après sa validation.</p>` : ''}
+        ${ecF ? `<button class="btn pri" id="a-rep" data-ro-ok="1">Reprendre le contrôle en cours</button>` : ''}
+        <button class="btn ${ecF ? '' : 'pri'}" id="a-new" ${ecF ? 'disabled title="Le dernier contrôle de cette installation doit être validé avant d\'en débuter un nouveau."' : ''}>＋ Nouveau contrôle</button></div>
+      ${enCoursL.length ? `<p class="muted small" style="margin-top:0">Contrôle(s) en cours : ${enCoursL.map(f => `<a href="#" data-ec="${esc(f.id)}">${esc((Ref.instOf(f.installation_id) || {}).nom || '?')} · ${esc(moisLib(f.mois))}</a>`).join(' · ')}. Un nouveau contrôle d'une installation n'est possible qu'après la validation de son contrôle en cours.</p>` : ''}
       <div id="a-lst"></div></div>`;
     const paint = () => {
       const inst = $('#a-inst', v).value;
       const L = fiches.filter(f => !inst || f.installation_id === inst);
       $('#a-lst', v).innerHTML = UI.table([
-        { l: 'Mois', f: f => esc(moisLib(f.mois)) }, { l: 'Installation', f: f => esc((Ref.instOf(f.installation_id) || {}).nom || '—') }, { l: 'Local / lieu', k: 'local' },
+        { l: 'Mois', f: f => esc(moisLib(f.mois)) }, { l: 'Installation', f: f => esc((Ref.instOf(f.installation_id) || {}).nom || '—') },
         { l: 'Agents', f: f => esc(ambAgents(f).join(', ') || f.operateur || '') },
         { l: 'Matériel', f: f => [f.materiel_irra, f.materiel_conta].map(id => mats.find(m => m.id === id)).filter(Boolean).map(m => esc(matLib(m))).join('<br>') },
         { l: 'Points', n: 1, f: f => ambBilan(f).n },
@@ -57,9 +60,10 @@ App.route('ambiance', {
       ], L, { click: true, empty: fiches.length ? 'Aucun contrôle pour cette installation.' : 'Aucun contrôle : « ＋ Nouveau contrôle ».' });
       $$('#a-lst tr.click', v).forEach(tr => tr.onclick = () => App.go('ambiance', { id: L[+tr.dataset.i].id }));
     };
-    $('#a-inst', v).onchange = () => { App.setParams({ inst: $('#a-inst', v).value }); paint(); };
+    $('#a-inst', v).onchange = () => { App.setParams({ inst: $('#a-inst', v).value }); App.render(); };
     $('#a-new', v).onclick = () => App.go('ambiance', { id: 'new', inst: $('#a-inst', v).value });
-    if (enCours) $('#a-rep', v).onclick = () => App.go('ambiance', { id: dernier.id });
+    if (ecF) $('#a-rep', v).onclick = () => App.go('ambiance', { id: ecF.id });
+    $$('[data-ec]', v).forEach(a => a.onclick = e => { e.preventDefault(); App.go('ambiance', { id: a.dataset.ec }); });
     $('#a-pts', v).onclick = () => pointsControle(pts);
     paint();
   }
@@ -68,23 +72,24 @@ App.route('ambiance', {
 /* ---------- Contrôle ---------- */
 async function ficheAmbiance(v, rec) {
   const [mats0, toutes] = await Promise.all([api.list('materiels'), api.list('ambiance')]);
-  const mats = mats0.filter(m => m.actif !== 0 && m.actif !== false || (rec && [rec.materiel_irra, rec.materiel_conta].includes(m.id)));
-  if (!rec) {
-    const d = ambDernier(toutes);
-    if (d && d.statut !== 'valide') { UI.toast('Un contrôle est déjà en cours : il doit être validé avant d\'en débuter un nouveau.', 'bad', 5000); return App.go('ambiance', { id: d.id }, { replace: true }); }
-  }
   const auj = UI.today();
+  // appareils proposés : validité en cours (l'appareil déjà choisi dans un contrôle existant reste affiché)
+  const mats = mats0.filter(m => matValide(m, auj) || (rec && [rec.materiel_irra, rec.materiel_conta].includes(m.id)));
+  if (!rec && (App.cur.params || {}).inst) {
+    const d = enCoursDe(toutes, App.cur.params.inst);
+    if (d) { UI.toast('Un contrôle est déjà en cours pour cette installation : il doit être validé avant d\'en débuter un nouveau.', 'bad', 5000); return App.go('ambiance', { id: d.id }, { replace: true }); }
+  }
   const f = rec ? JSON.parse(JSON.stringify(rec)) : { date: auj, mois: auj.slice(0, 7), installation_id: (App.cur.params || {}).inst || '', agents: [App.operatorId()].filter(Boolean), statut: 'en_cours', lignes: [] };
   f.agents = [0, 1, 2].map(i => (f.agents || [])[i] || '');
   if (!f.lignes || !f.lignes.length) f.lignes = [];
   const valide = f.statut === 'valide';
   const ro = valide || App.niveau('ambiance') < 2;
   let modifie = false, derniereSauvegarde = rec ? rec.updated_at : null, idCourant = rec ? rec.id : null;
-  const dernier = ambDernier(toutes);
-  const peutNouveau = !!rec && valide && (!dernier || dernier.id === rec.id || dernier.statut === 'valide');
+  // ① Nouveau contrôle : quand le dernier contrôle de l'installation est validé
+  const peutNouveau = !!rec && valide && !enCoursDe(toutes, rec.installation_id);
 
   const agentsOpts = Ref.agents.filter(a => a.actif !== 0 && a.actif !== false || f.agents.includes(a.id)).map(a => ({ v: a.id, l: Ref.agentNom(a) }));
-  const matOpts = type => mats.filter(m => m.type === type).map(m => ({ v: m.id, l: matLib(m) + (matPerime(m, auj) ? ' — validité dépassée' : '') }));
+  const matOpts = type => mats.filter(m => m.type === type).map(m => ({ v: m.id, l: matLib(m) + (matPerime(m, auj) ? ' — validité dépassée' : ' — valide jusqu\'au ' + UI.date(m.date_validite)) }));
   const [an0, mo0] = (f.mois || auj.slice(0, 7)).split('-');
   const ans = []; for (let y = +auj.slice(0, 4) + 1; y >= +auj.slice(0, 4) - 5; y--) ans.push(String(y));
   if (!ans.includes(an0)) ans.push(an0);
@@ -92,7 +97,7 @@ async function ficheAmbiance(v, rec) {
 
   v.innerHTML = `<div class="wrap">
     <div class="bar"><button class="btn" id="f-ret" data-ro-ok="1">← Contrôles</button>
-      <button class="btn" id="f-new" data-ro-ok="1" ${peutNouveau ? '' : 'disabled'} title="${peutNouveau ? '' : 'Disponible quand ce contrôle (le dernier) est validé.'}">① Nouveau contrôle</button>
+      <button class="btn" id="f-new" data-ro-ok="1" ${peutNouveau ? '' : 'disabled'} title="${peutNouveau ? '' : 'Disponible quand le dernier contrôle de l\'installation est validé.'}">① Nouveau contrôle</button>
       <button class="btn" id="f-save" ${ro ? 'disabled' : ''}>② Enregistrer</button>
       <button class="btn pri" id="f-val" ${ro ? 'disabled' : ''}>③ Valider le contrôle</button>
       <span class="sp"></span>
@@ -103,7 +108,6 @@ async function ficheAmbiance(v, rec) {
     <div class="card" id="f-head"><div class="form">
       <div class="fld"><label for="h-inst">Installation</label>${sel('h-inst', Ref.inst.map(i => ({ v: i.id, l: i.nom })), f.installation_id, 'Choisir l\'installation…')}</div>
       <div class="fld"><label for="h-mois">Mois et année du contrôle</label><div class="inrow">${sel('h-mois', MOIS.map((m, i) => ({ v: String(i + 1).padStart(2, '0'), l: m })), mo0, false)}${sel('h-an', ans.map(y => ({ v: y, l: y })), an0, false)}</div></div>
-      <div class="fld"><label for="h-local">Local / lieu</label><input id="h-local" value="${esc(f.local || '')}" ${ro ? 'disabled' : ''}></div>
       <div class="fld"><label for="h-ag0">Agent qui a débuté le contrôle</label>${sel('h-ag0', agentsOpts, f.agents[0], 'Agent…')}</div>
       <div class="fld"><label for="h-ag1">2ᵉ agent (facultatif)</label>${sel('h-ag1', agentsOpts, f.agents[1], '—')}</div>
       <div class="fld"><label for="h-ag2">3ᵉ agent (facultatif)</label>${sel('h-ag2', agentsOpts, f.agents[2], '—')}</div>
@@ -152,7 +156,7 @@ async function ficheAmbiance(v, rec) {
 
   /* ---- lecture / enregistrement ---- */
   const lire = () => {
-    f.installation_id = $('#h-inst', v).value; f.mois = $('#h-an', v).value + '-' + $('#h-mois', v).value; f.local = $('#h-local', v).value.trim();
+    f.installation_id = $('#h-inst', v).value; f.mois = $('#h-an', v).value + '-' + $('#h-mois', v).value;
     f.agents = ['#h-ag0', '#h-ag1', '#h-ag2'].map(s => $(s, v).value).filter((x, i, a) => x && a.indexOf(x) === i);
     f.materiel_irra = $('#h-mi', v).value || null; f.materiel_conta = $('#h-mc', v).value || null; f.commentaire = $('#h-com', v).value.trim();
     f.operateur = f.agents.map(id => Ref.agentNom(Ref.agentOf(id))).filter(Boolean).join(', ');
@@ -163,7 +167,7 @@ async function ficheAmbiance(v, rec) {
   const enregistrer = async ({ silencieux, statut } = {}) => {
     lire();
     if (!f.installation_id) { if (!silencieux) UI.toast("Choisir l'installation.", 'bad'); return null; }
-    const o = { installation_id: f.installation_id, date: f.date || auj, mois: f.mois, local: f.local, agents: f.agents, operateur: f.operateur, materiel_irra: f.materiel_irra, materiel_conta: f.materiel_conta,
+    const o = { installation_id: f.installation_id, date: f.date || auj, mois: f.mois, agents: f.agents, operateur: f.operateur, materiel_irra: f.materiel_irra, materiel_conta: f.materiel_conta,
       lignes: f.lignes, commentaire: f.commentaire, statut: statut || 'en_cours' };
     if (statut === 'valide') Object.assign(o, { valide_par: App.operatorName() || f.operateur, valide_le: new Date().toISOString() });
     const s = await api.save('ambiance', idCourant ? Object.assign({ id: idCourant }, o) : o);
@@ -179,6 +183,14 @@ async function ficheAmbiance(v, rec) {
   /* ---- événements ---- */
   const head = $('#f-head', v);
   head.addEventListener('change', async e => {
+    if (e.target.id === 'h-inst' && e.target.value) {
+      const d = enCoursDe(toutes, e.target.value);
+      if (d && d.id !== idCourant) {
+        e.target.value = f.installation_id || '';
+        if (await UI.confirm(`Un contrôle est déjà en cours pour ${esc((Ref.instOf(d.installation_id) || {}).nom || '')} (${esc(moisLib(d.mois))}). Il doit être validé avant d'en débuter un nouveau. Ouvrir le contrôle en cours ?`, { ok: 'Ouvrir le contrôle en cours', title: 'Contrôle en cours' })) { modifie = false; App.go('ambiance', { id: d.id }, { replace: true }); }
+        return;
+      }
+    }
     marquer(); matInfo();
     if (e.target.id === 'h-inst' && e.target.value && !f.lignes.some(l => String(l.repere || '').trim())) await pointsInstallation(e.target.value, true);
   });
@@ -206,7 +218,9 @@ async function ficheAmbiance(v, rec) {
     $('#f-val', v).onclick = async () => {
       lire();
       const manque = [];
-      if (!f.installation_id) manque.push("l'installation"); if (!f.agents.length) manque.push("l'agent"); if (!f.materiel_irra && !f.materiel_conta) manque.push("l'appareil de mesure");
+      if (!f.installation_id) manque.push("l'installation"); if (!f.agents.length) manque.push("l'agent");
+      const horsVal = [f.materiel_irra, f.materiel_conta].map(id => mats0.find(m => m.id === id)).filter(m => m && !matValide(m, auj));
+      if (horsVal.length) manque.push('un appareil dont la validité est en cours (à la place de ' + horsVal.map(matLib).join(', ') + ')'); if (!f.materiel_irra && !f.materiel_conta) manque.push("l'appareil de mesure");
       const b = ambBilan(f); if (!b.n) manque.push('au moins un point de mesure');
       if (manque.length) return UI.info('Validation impossible', `<p>À compléter : ${manque.join(', ')}.</p>`);
       const perime = [f.materiel_irra, f.materiel_conta].map(id => mats.find(m => m.id === id)).filter(m => matPerime(m, auj));
@@ -348,7 +362,7 @@ async function pdfAmbiance(f, mats) {
   const M = [f.materiel_irra, f.materiel_conta].map(id => mats.find(m => m.id === id)).filter(Boolean);
   const rows = ambLignesExport(f).slice(1);
   const html = `<div class="ph">${logo ? `<img src="${logo}">` : ''}<div><div class="k">Radioprotection</div><h1>Contrôle d'ambiance · ${esc(moisLib(f.mois))}</h1></div></div>
-    <p><b>Installation :</b> ${esc(inst)} · <b>Local / lieu :</b> ${esc(f.local || '')} · <b>Agents :</b> ${esc(ambAgents(f).join(', ') || f.operateur || '')} · <b>Statut :</b> ${f.statut === 'valide' ? `validé le ${UI.dateTime(f.valide_le)}${f.valide_par ? ' par ' + esc(f.valide_par) : ''}` : 'en cours'}</p>
+    <p><b>Installation :</b> ${esc(inst)} · <b>Agents :</b> ${esc(ambAgents(f).join(', ') || f.operateur || '')} · <b>Statut :</b> ${f.statut === 'valide' ? `validé le ${UI.dateTime(f.valide_le)}${f.valide_par ? ' par ' + esc(f.valide_par) : ''}` : 'en cours'}</p>
     ${M.length ? `<p><b>Matériel :</b> ${M.map(m => `${esc(matLib(m))} (${m.type === 'irradiation' ? 'LD γ ' + ldf(m.ld_gamma) + ' µSv/h' : 'LD α ' + ldf(m.ld_alpha) + ' / β ' + ldf(m.ld_beta) + ' Bq/cm², réf. ' + esc(m.ref_radioelement || '—')}, validité ${UI.date(m.date_validite)})`).join(' · ')}</p>` : ''}
     <table><thead><tr>${AMB_COLS.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((x, i) => `<td ${i === 5 && x === 'Non' ? 'style="background:#fde2e2;font-weight:700"' : ''}>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table>
     ${f.commentaire ? `<p><b>Commentaire :</b> ${esc(f.commentaire)}</p>` : ''}

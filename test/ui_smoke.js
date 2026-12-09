@@ -188,7 +188,9 @@ const errors = [];
   if (!await win.isHidden('.modal [data-fld=ld_alpha]')) throw new Error('LD alpha affichée pour un appareil d\'irradiation');
   await win.click('.modal .btn.pri'); await win.waitForTimeout(400);
   await win.click('#m-new'); await win.fill('.modal [data-k=designation]', 'CoMo 170'); await win.click('.modal [data-k=type] >> text=Contamination'); await win.fill('.modal [data-k=numero_serie]', 'CT-002');
-  await win.fill('.modal [data-k=date_validite]', '2020-01-01'); await win.fill('.modal [data-k=ld_alpha]', '0,01'); await win.fill('.modal [data-k=ld_beta]', '0,1'); await win.click('.modal [data-k=ref_radioelement] >> text=Cs137');
+  await win.fill('.modal [data-k=date_validite]', '2031-06-30'); await win.fill('.modal [data-k=ld_alpha]', '0,01'); await win.fill('.modal [data-k=ld_beta]', '0,1'); await win.click('.modal [data-k=ref_radioelement] >> text=Cs137');
+  await win.click('.modal .btn.pri'); await win.waitForTimeout(400);
+  await win.click('#m-new'); await win.fill('.modal [data-k=designation]', 'Ancien'); await win.fill('.modal [data-k=numero_serie]', 'IR-OLD'); await win.fill('.modal [data-k=date_validite]', '2020-01-01');
   await win.click('.modal .btn.pri'); await win.waitForTimeout(400); await shot('28_materiel');
   // contrôle d'ambiance : points de l'installation importés (colonne Installation), pavé numérique + unité, enregistrement, validation
   await win.click('#b-home'); await win.click('[data-go=ambiance]'); await win.waitForSelector('#a-pts');
@@ -197,7 +199,10 @@ const errors = [];
   await win.click('#a-new'); await win.waitForSelector('#f-L');
   if (!/CURIE/.test(await win.$eval('#h-ag0', s => s.options[s.selectedIndex].text))) throw new Error("l'agent reconnu n'est pas le premier agent du contrôle");
   await win.selectOption('#h-inst', { label: 'OSIRIS' }); await win.waitForSelector('#f-L tr[data-i="3"]');
-  await win.fill('#h-local', 'Hall 1'); await win.selectOption('#h-mi', { index: 1 }); await win.selectOption('#h-mc', { index: 1 });
+  if (await win.$('#h-local')) throw new Error('champ Local encore présent dans l\'en-tête');
+  const optsIrra = await win.$$eval('#h-mi option', O => O.map(o => o.textContent));
+  if (optsIrra.some(t => /IR-OLD/.test(t)) || !optsIrra.some(t => /IR-001/.test(t))) throw new Error('appareils proposés : ' + optsIrra);
+  await win.selectOption('#h-mi', { index: 1 }); await win.selectOption('#h-mc', { index: 1 });
   const mesure = async (i, touches, unite) => {
     await win.click(`#f-L [data-mes="${i}"]`); await win.waitForSelector('.modal .pave');
     for (const t of touches) await win.click(`.modal .pave [data-t="${t}"]`);
@@ -216,6 +221,17 @@ const errors = [];
   if (!await win.$('#h-inst[disabled]')) throw new Error('contrôle validé encore modifiable');
   // en mode administrateur, la base refuse la modification d'un contrôle validé sans le repasser en cours ? (admin : autorisé) ; hors admin : refusé
   await win.click('#f-xl'); await win.waitForTimeout(500); await shot('29b_ambiance_valide');
+  // règle par installation : un contrôle en cours pour OSIRIS empêche d'en débuter un second pour OSIRIS, pas pour une autre installation
+  const regle = await win.evaluate(async () => {
+    const osiris = Ref.inst.find(i => i.nom === 'OSIRIS').id, autre = Ref.inst.find(i => i.nom !== 'OSIRIS').id;
+    const a = await api.save('ambiance', { installation_id: osiris, mois: '2026-12', statut: 'en_cours', lignes: [] });
+    const r2 = await api.save('ambiance', { installation_id: osiris, mois: '2026-12', statut: 'en_cours', lignes: [] }).then(() => 'accepté', e => 'refusé');
+    const b = await api.save('ambiance', { installation_id: autre, mois: '2026-12', statut: 'en_cours', lignes: [] }).then(() => 'accepté', e => 'refusé : ' + e.message);
+    await api.remove('ambiance', a.id); const L = await api.list('ambiance'); for (const x of L) if (x.installation_id === autre) await api.remove('ambiance', x.id);
+    return r2 + ' / ' + b;
+  });
+  console.log('un contrôle en cours par installation :', regle);
+  if (regle !== 'refusé / accepté') throw new Error('règle par installation : ' + regle);
   // droits : tableau (admin) puis retour au profil hors liste
   await win.click('#b-home'); await win.click('[data-go=config]'); await win.click('.tabs button[data-t=droits]'); await win.waitForSelector('#d-save'); await shot('30_droits');
   await win.click('#b-admin'); await win.click('.modal .btn.pri'); await win.waitForSelector('#b-ident:not(.admin)');
