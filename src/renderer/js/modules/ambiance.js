@@ -42,7 +42,7 @@ App.route('ambiance', {
     const instF = p.inst || '', ecF = instF ? enCoursDe(fiches, instF) : null;
     v.innerHTML = `<div class="wrap"><div class="bar">
         <select id="a-inst" data-kb="none" style="max-width:320px"><option value="">Toutes les installations</option>${Ref.inst.map(i => `<option value="${esc(i.id)}" ${p.inst === i.id ? 'selected' : ''}>${esc(i.nom)}</option>`).join('')}</select>
-        <span class="sp"></span><button class="btn" id="a-pts" data-ro-ok="1">Points de contrôle (${pts.length})</button>
+        <span class="sp"></span><button class="btn" id="a-xl" data-ro-ok="1">Exporter (Excel)</button>${App.niveau('ambiance') >= 2 ? '<button class="btn" id="a-imp" data-ro-ok="1">Importer (Excel)</button>' : ''}<button class="btn" id="a-pts" data-ro-ok="1">Points de contrôle (${pts.length})</button>
         ${ecF ? `<button class="btn pri" id="a-rep" data-ro-ok="1">Reprendre le contrôle en cours</button>` : ''}
         <button class="btn ${ecF ? '' : 'pri'}" id="a-new" ${ecF ? 'disabled title="Le dernier contrôle de cette installation doit être validé avant d\'en débuter un nouveau."' : ''}>＋ Nouveau contrôle</button></div>
       ${enCoursL.length ? `<p class="muted small" style="margin-top:0">Contrôle(s) en cours : ${enCoursL.map(f => `<a href="#" data-ec="${esc(f.id)}">${esc((Ref.instOf(f.installation_id) || {}).nom || '?')} · ${esc(moisLib(f.mois))}</a>`).join(' · ')}. Un nouveau contrôle d'une installation n'est possible qu'après la validation de son contrôle en cours.</p>` : ''}
@@ -65,6 +65,8 @@ App.route('ambiance', {
     if (ecF) $('#a-rep', v).onclick = () => App.go('ambiance', { id: ecF.id });
     $$('[data-ec]', v).forEach(a => a.onclick = e => { e.preventDefault(); App.go('ambiance', { id: a.dataset.ec }); });
     $('#a-pts', v).onclick = () => pointsControle(pts);
+    $('#a-xl', v).onclick = () => exporterControles(fiches.filter(f => !$('#a-inst', v).value || f.installation_id === $('#a-inst', v).value), mats);
+    if ($('#a-imp', v)) $('#a-imp', v).onclick = () => importerControles(fiches, mats);
     paint();
   }
 });
@@ -368,4 +370,86 @@ async function pdfAmbiance(f, mats) {
     ${f.commentaire ? `<p><b>Commentaire :</b> ${esc(f.commentaire)}</p>` : ''}
     <div class="foot">Édité le ${UI.date(UI.today())} · SPRE Terrain</div>`;
   UI.pdf(html, ambNom(f) + '.pdf', { landscape: true });
+}
+
+/* ---------- Tableau Excel des contrôles : une ligne par point de mesure (export / import) ---------- */
+const AMB_TAB = ['Installation', 'Mois (AAAA-MM)', 'Statut (En cours / Validé)', 'Agents (séparés par ;)', 'Appareil irradiation (n° de série)', 'Appareil contamination (n° de série)',
+  'Repère point de mesure', 'Mesure', 'Unité', 'Zonage radioprotection', 'Zone attenante (oui/non)', 'Critère (alpha / bêta-gamma)', 'Critère de conformité', 'Conformité (oui/non)', 'Observation', 'Validé le', 'Validé par'];
+function exporterControles(L, mats) {
+  const ns = id => (mats.find(m => m.id === id) || {}).numero_serie || '';
+  const rows = [AMB_TAB];
+  for (const f of L.slice().sort((a, b) => String(a.mois).localeCompare(String(b.mois)))) {
+    const base = [(Ref.instOf(f.installation_id) || {}).nom || '', f.mois || '', f.statut === 'valide' ? 'Validé' : 'En cours', ambAgents(f).join(' ; '), ns(f.materiel_irra), ns(f.materiel_conta)];
+    const fin = [f.valide_le ? String(f.valide_le).slice(0, 10) : '', f.valide_par || ''];
+    const lignes = (f.lignes || []).length ? f.lignes : [{}];
+    for (const l of lignes) {
+      const { c, ok, unite } = l.repere ? ambCalc(l) : { c: { lib: '' }, ok: null, unite: '' };
+      rows.push([...base, l.repere || '', /^<Sd/.test(unite) ? '' : (l.mesure ?? ''), unite ? unite.replace('<Sd', '< Sd') : '', l.zonage || '', l.repere ? (ambOui(l.attenante) ? 'Oui' : 'Non') : '',
+        c.type === 'conta' ? (Calc.natureAmbiance(unite, l.nature) === 'a' ? 'alpha' : 'bêta-gamma') : '', c.lib, ok === true ? 'Oui' : ok === false ? 'Non' : '', l.observation || '', ...fin]);
+    }
+  }
+  api.writeExcel('Controles_ambiance_' + UI.today() + '.xlsx', [{ name: "Contrôles d'ambiance", cols: [20, 10, 10, 26, 16, 16, 14, 10, 9, 10, 10, 12, 26, 10, 28, 11, 18], rows }]);
+}
+async function importerControles(fiches, mats) {
+  const x = await lireExcel(); if (!x) return;
+  const sh = x.sheets.find(s => (s.rows || []).some(r => (r || []).some(c => /rep[eè]re/i.test(String(c ?? ''))))); if (!sh) return UI.info('Import impossible', "<p>Aucune ligne d'en-tête avec « Repère ». Utilisez le fichier produit par « Exporter (Excel) ».</p>");
+  const R = sh.rows, h = R.findIndex(r => (r || []).some(c => /rep[eè]re/i.test(String(c ?? '')))), H = R[h].map(c => UI.norm(c));
+  const col = re => H.findIndex(z => re.test(z));
+  const C = { inst: col(/^installation/), mois: col(/^mois/), statut: col(/^statut/), agents: col(/^agents?/), mi: col(/irradiation/), mc: col(/contamination/), repere: col(/repere/), mesure: col(/^mesure/),
+    unite: col(/^unite/), zonage: col(/zonage/), att: col(/attenante/), nat: col(/alpha|beta|nature/), obs: col(/observ/), vle: col(/valide le/), vpar: col(/valide par/) };
+  if (C.inst < 0 || C.mois < 0) return UI.info('Import impossible', '<p>Colonnes « Installation » et « Mois » obligatoires.</p>');
+  const moisDe = v => { if (typeof v === 'number') return new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 7); const t = String(v ?? '').trim(); let m;
+    if ((m = /^(\d{4})-(\d{1,2})/.exec(t))) return m[1] + '-' + m[2].padStart(2, '0'); if ((m = /^(\d{1,2})[/.-](\d{4})$/.exec(t))) return m[2] + '-' + m[1].padStart(2, '0');
+    const i = MOIS.findIndex(n => UI.norm(t).startsWith(UI.norm(n))); if (i >= 0 && (m = /(\d{4})/.exec(t))) return m[1] + '-' + String(i + 1).padStart(2, '0'); return null; };
+  const uniteDe = t => { const z = String(t || ''); if (/sd\s*(α|a\b|alpha)/i.test(z)) return '<Sd α'; if (/sd\s*(β|b\b|beta|bêta)/i.test(z)) return '<Sd β'; if (/msv/i.test(z)) return 'mSv/h'; if (/[µu]sv/i.test(z)) return 'µSv/h'; if (/bq/i.test(z)) return 'Bq/cm²'; return ''; };
+  const groupes = new Map(), err = [];
+  R.slice(h + 1).forEach((r, k) => {
+    const g = c => C[c] >= 0 ? (r || [])[C[c]] : null, lig = h + k + 2;
+    const instN = String(g('inst') ?? '').trim(); if (!instN) return;
+    const inst = Ref.inst.find(i => UI.norm(i.nom) === UI.norm(instN)); if (!inst) { err.push(`ligne ${lig} : installation « ${instN} » inconnue`); return; }
+    const mois = moisDe(g('mois')); if (!mois) { err.push(`ligne ${lig} : mois « ${g('mois') ?? ''} » (AAAA-MM attendu)`); return; }
+    const cle = inst.id + '|' + mois;
+    if (!groupes.has(cle)) {
+      const agents = String(g('agents') ?? '').split(/[;,]/).map(n => n.trim()).filter(Boolean).map(n => Ref.agents.find(a => UI.norm(Ref.agentNom(a)) === UI.norm(n) || UI.norm(a.matricule) === UI.norm(n))).filter(Boolean).map(a => a.id).slice(0, 3);
+      const mat = (c, type) => { const ns = String(g(c) ?? '').trim(); if (!ns) return null; const m = mats.find(z => UI.norm(z.numero_serie) === UI.norm(ns) && z.type === type); if (!m) err.push(`ligne ${lig} : appareil ${type} n° « ${ns} » inconnu`); return m ? m.id : null; };
+      groupes.set(cle, { installation_id: inst.id, mois, statut: /valid/i.test(String(g('statut') ?? '')) ? 'valide' : 'en_cours', agents, materiel_irra: mat('mi', 'irradiation'), materiel_conta: mat('mc', 'contamination'),
+        valide_le: dateIsoAmb(g('vle')), valide_par: String(g('vpar') ?? '').trim() || null, lignes: [] });
+    }
+    const rep = String(g('repere') ?? '').trim(); if (!rep) return;
+    const brut = g('mesure'), txt = brut === null || brut === undefined ? '' : String(brut).trim();
+    const unite = uniteDe(g('unite')) || uniteDe(txt) || Calc.uniteDefaut(rep);
+    const z = String(g('zonage') ?? '').trim();
+    groupes.get(cle).lignes.push({ repere: rep, mesure: txt.replace(/[^\d.,<\-eE]/g, '').replace(/[eE]$/, '').replace('.', ','), unite, zonage: AMB_ZONES.find(q => q.toUpperCase() === z.toUpperCase().replace(/^ZNC$/, 'ZND')) || z,
+      attenante: ambOui(g('att')) ? 'Oui' : 'Non', nature: /alpha|α/i.test(String(g('nat') ?? '')) || unite === '<Sd α' ? 'a' : 'bg', observation: String(g('obs') ?? '').trim() });
+  });
+  if (!groupes.size) return UI.info('Import', `<p>Aucun contrôle à importer.</p>${err.length ? `<ul class="alerts">${err.slice(0, 40).map(e => `<li class="bad">${esc(e)}</li>`).join('')}</ul>` : ''}`);
+  const plan = [...groupes.values()].map(gp => {
+    const ex = fiches.find(f => f.installation_id === gp.installation_id && f.mois === gp.mois);
+    return { gp, ex, action: !ex ? 'créer' : ex.statut === 'valide' && !App.droits.admin ? 'ignoré (contrôle existant validé)' : 'remplacer' };
+  });
+  const lib = p => `${esc((Ref.instOf(p.gp.installation_id) || {}).nom)} · ${esc(moisLib(p.gp.mois))} · ${p.gp.lignes.length} point(s) · ${p.gp.statut === 'valide' ? 'validé' : 'en cours'}`;
+  UI.modal({ title: "Import des contrôles d'ambiance · " + x.name, wide: true, body: `<p>Un contrôle par couple installation / mois. Un contrôle existant en cours est remplacé ; un contrôle validé n'est remplacé qu'en mode administrateur. Un seul contrôle en cours par installation.</p>
+      <ul>${plan.map(p => `<li>${lib(p)} : <b>${p.action}</b></li>`).join('')}</ul>${err.length ? `<ul class="alerts">${err.slice(0, 40).map(e => `<li class="bad">${esc(e)}</li>`).join('')}</ul>` : ''}`,
+    buttons: [{ label: 'Annuler' }, { label: 'Importer', cls: 'pri', onClick: async () => {
+      const ko = []; let n = 0;
+      for (const p of plan.filter(q => q.action !== 'ignoré (contrôle existant validé)')) {
+        const gp = p.gp, o = Object.assign({}, gp, { operateur: gp.agents.map(id => Ref.agentNom(Ref.agentOf(id))).join(', '), date: gp.mois + '-01' });
+        if (o.statut !== 'valide') { o.valide_le = null; o.valide_par = null; } else if (!o.valide_le) o.valide_le = new Date().toISOString();
+        try {
+          if (p.ex) { if (p.ex.statut === 'valide') await api.save('ambiance', { id: p.ex.id, statut: 'en_cours' }, { motif: 'import Excel' }); await api.save('ambiance', Object.assign({ id: p.ex.id }, o), { motif: 'import Excel' }); }
+          else await api.save('ambiance', o, { motif: 'import Excel' });
+          n++;
+        } catch (e) { ko.push(`${(Ref.instOf(gp.installation_id) || {}).nom} ${moisLib(gp.mois)} : ${UI.errMsg(e)}`); }
+      }
+      if (ko.length) UI.info('Import partiel', `<p>${n} contrôle(s) importé(s).</p><ul class="alerts">${ko.map(e => `<li class="bad">${esc(e)}</li>`).join('')}</ul>`); else UI.toast(n + ' contrôle(s) importé(s).', 'ok');
+      App.render();
+    } }] }).el.dataset.roOk = 1;
+}
+function dateIsoAmb(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number') return new Date(Math.round((v - 25569) * 864e5)).toISOString();
+  const t = String(v).trim(); let m;
+  if ((m = /^(\d{4}-\d{2}-\d{2})/.exec(t))) return m[1] + 'T12:00:00.000Z';
+  if ((m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/.exec(t))) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}T12:00:00.000Z`;
+  return null;
 }

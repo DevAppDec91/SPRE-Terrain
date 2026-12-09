@@ -26,7 +26,7 @@ App.route('home', {
       <div class="tiles">
         ${T('zonage', '🧭', 'Zonage RP des installations', 'Tableau de zonage, import Excel, zone calculée', '--c5', zon.length + ' ligne(s)')}
         ${T('strategie', '🎯', 'Stratégie de mesure / MIARO', 'SD, LD, temps de comptage, BDF limite · rendements MIARO', '--c4', '')}
-        ${T('outils', '☢️', 'Outils radioprotection', 'Nucléides · décroissance · débit de dose · dose labo · act. surfacique · gamma', '--c3', '6 outils')}
+        ${T('outils', '☢️', 'Outils radioprotection', 'R&R : radionucléides · décroissance · débits de dose labo · parcours · RCA · interne · radon · rejets · source ponctuelle · act. surfacique · gamma', '--c3', OUTILS.length + ' outils')}
       </div>
       <h2 class="sec">Référentiel</h2>
       <div class="tiles">

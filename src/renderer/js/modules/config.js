@@ -236,7 +236,7 @@ async function cfgMateriel(pane) {
   const L = (await api.list('materiels')).sort((a, b) => String(a.type).localeCompare(String(b.type)) || String(a.designation).localeCompare(String(b.designation)));
   const auj = UI.today();
   pane.innerHTML = `<p class="muted" style="margin-top:0">Appareils utilisés pour les contrôles d'ambiance. Irradiation : limite de détection gamma. Contamination : limites de détection alpha et bêta, radioélément de référence. Un appareil dont la date de validité est dépassée est signalé dans les fiches.</p>
-    <div class="bar"><input type="text" id="m-q" placeholder="Rechercher…" style="max-width:320px"><span class="sp"></span><button class="btn pri" id="m-new">＋ Ajouter un appareil</button></div><div id="m-lst"></div>`;
+    <div class="bar"><input type="text" id="m-q" placeholder="Rechercher…" style="max-width:320px"><span class="sp"></span><button class="btn" id="m-exp" data-ro-ok="1">Exporter (Excel)</button><button class="btn" id="m-imp">Importer (Excel)</button><button class="btn pri" id="m-new">＋ Ajouter un appareil</button></div><div id="m-lst"></div>`;
   const paint = () => {
     const q = UI.norm($('#m-q', pane).value);
     const R = L.filter(m => !q || UI.norm([m.designation, m.numero_serie, m.type, m.ref_radioelement].join(' ')).includes(q));
@@ -253,6 +253,10 @@ async function cfgMateriel(pane) {
     $$('#m-lst tr.click', pane).forEach(tr => tr.onclick = () => editMateriel(R[+tr.dataset.i]));
   };
   $('#m-q', pane).oninput = paint; $('#m-new', pane).onclick = () => editMateriel(null);
+  $('#m-exp', pane).onclick = () => api.writeExcel('Materiel_de_mesure_' + UI.today() + '.xlsx', [{ name: 'Matériel de mesure', cols: MAT_COLS.map(c => c[2]), rows: [MAT_COLS.map(c => c[1]), ...L.map(m => [
+    m.designation || '', m.type === 'contamination' ? 'Contamination' : 'Irradiation', m.numero_serie || '', m.date_validite || '', m.type === 'irradiation' ? m.ld_gamma ?? '' : '',
+    m.type === 'contamination' ? m.ld_alpha ?? '' : '', m.type === 'contamination' ? m.ld_beta ?? '' : '', m.type === 'contamination' ? m.ref_radioelement || '' : '', m.commentaire || '', m.actif === 0 || m.actif === false ? 'Non' : 'Oui'])] }]);
+  $('#m-imp', pane).onclick = () => importerMateriel(L);
   paint();
 }
 function editMateriel(row) {
@@ -367,4 +371,49 @@ async function importerAgentsDroits(admin) {
         await Ref.load(); App.fillOperators(); UI.toast('Import terminé.', 'ok'); App.render();
       } catch (e) { UI.toast(UI.errMsg(e), 'bad'); return false; }
     } }] }).el.dataset.roOk = 1;
+}
+
+/* ---------- Matériel de mesure : import / export Excel (clé : numéro de série) ---------- */
+const MAT_COLS = [['designation', 'Désignation', 22], ['type', 'Type de mesure (Irradiation / Contamination)', 16], ['numero_serie', 'Numéro de série', 16], ['date_validite', 'Date de validité', 14],
+  ['ld_gamma', 'LD gamma (µSv/h)', 12], ['ld_alpha', 'LD alpha (Bq/cm²)', 12], ['ld_beta', 'LD bêta (Bq/cm²)', 12], ['ref_radioelement', 'Radioélément de référence', 14], ['commentaire', 'Commentaire', 30], ['actif', 'En service (Oui / Non)', 10]];
+function dateIso(v) {
+  if (v === null || v === undefined || v === '') return '';
+  if (typeof v === 'number') return new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10);
+  const t = String(v).trim(); let m;
+  if ((m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t))) return `${m[1]}-${m[2]}-${m[3]}`;
+  if ((m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/.exec(t))) return `${m[3].length === 2 ? '20' + m[3] : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  return null;
+}
+async function importerMateriel(L) {
+  const x = await lireExcel(); if (!x) return;
+  const sh = x.sheets.find(s => (s.rows || []).some(r => (r || []).some(c => /s[eé]rie/i.test(String(c ?? ''))))) || x.sheets[0];
+  const R = sh.rows || [], h = R.findIndex(r => (r || []).some(c => /s[eé]rie/i.test(String(c ?? ''))));
+  if (h < 0) return UI.info('Import impossible', '<p>Colonne « Numéro de série » introuvable. Utilisez le fichier produit par « Exporter (Excel) ».</p>');
+  const H = R[h].map(c => UI.norm(c));
+  const col = re => H.findIndex(x => re.test(x));
+  const C = { designation: col(/designation|modele/), type: col(/type/), numero_serie: col(/serie/), date_validite: col(/validite/), ld_gamma: col(/gamma/), ld_alpha: col(/alpha/), ld_beta: col(/beta/), ref_radioelement: col(/reference|radioelement/), commentaire: col(/comment/), actif: col(/service|actif/) };
+  const ops = [], err = []; let crees = 0, maj = 0;
+  R.slice(h + 1).forEach((r, k) => {
+    const g = c => C[c] >= 0 ? (r || [])[C[c]] : undefined, lig = h + k + 2;
+    const ns = String(g('numero_serie') ?? '').trim(); if (!ns) return;
+    if (/^exemple/i.test(String(g('designation') ?? ''))) return;
+    const t = UI.norm(g('type')), type = /conta/.test(t) ? 'contamination' : /irra/.test(t) ? 'irradiation' : null;
+    const ex = L.find(m => UI.norm(m.numero_serie) === UI.norm(ns));
+    if (!type && !ex) { err.push(`ligne ${lig} : type de mesure « ${g('type') ?? ''} » (Irradiation ou Contamination)`); return; }
+    const o = Object.assign({}, ex || {}, { numero_serie: ns });
+    if (type) o.type = type;
+    if (String(g('designation') ?? '').trim()) o.designation = String(g('designation')).trim();
+    const d = dateIso(g('date_validite')); if (d === null) err.push(`ligne ${lig} : date de validité « ${g('date_validite')} » non reconnue`); else if (d) o.date_validite = d;
+    for (const k2 of ['ld_gamma', 'ld_alpha', 'ld_beta']) { const v = g(k2); if (v !== undefined && v !== null && String(v).trim() !== '') { const n = Calc.num(v); if (n === null) err.push(`ligne ${lig} : ${k2.replace('ld_', 'LD ')} « ${v} »`); else o[k2] = n; } }
+    const rf = String(g('ref_radioelement') ?? '').trim();
+    if (rf) { const z = RADIOELEMENTS.find(e => UI.norm(e) === UI.norm(rf).replace(/[^a-z0-9]/g, '')); if (z) o.ref_radioelement = z; else err.push(`ligne ${lig} : radioélément « ${rf} » (${RADIOELEMENTS.join(', ')})`); }
+    if (String(g('commentaire') ?? '').trim()) o.commentaire = String(g('commentaire')).trim();
+    const a = String(g('actif') ?? '').trim(); if (a) o.actif = /^(o|oui|1|x|y)/i.test(a) ? 1 : 0; else if (!ex) o.actif = 1;
+    if (!o.designation) o.designation = ns;
+    if (o.type === 'irradiation') { o.ld_alpha = null; o.ld_beta = null; o.ref_radioelement = ''; } else o.ld_gamma = null;
+    ex ? maj++ : crees++; ops.push(o);
+  });
+  if (!ops.length) return UI.info('Import', `<p>Aucun appareil à importer.</p>${err.length ? `<ul class="alerts">${err.map(e => `<li class="bad">${esc(e)}</li>`).join('')}</ul>` : ''}`);
+  UI.modal({ title: 'Import du matériel de mesure · ' + x.name, body: `<p>${crees} création(s), ${maj} mise(s) à jour (appareils reconnus par leur numéro de série).</p>${err.length ? `<ul class="alerts">${err.slice(0, 40).map(e => `<li class="bad">${esc(e)}</li>`).join('')}</ul>` : ''}`,
+    buttons: [{ label: 'Annuler' }, { label: 'Importer', cls: 'pri', onClick: async () => { try { await api.saveMany('materiels', ops); UI.toast('Matériel importé.', 'ok'); App.render(); } catch (e) { UI.toast(UI.errMsg(e), 'bad'); return false; } } }] });
 }
