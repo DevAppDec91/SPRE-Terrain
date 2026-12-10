@@ -258,7 +258,9 @@ const errors = [];
   // droits : tableau (admin) puis retour au profil hors liste
   // visibilité : l'outil « RCA et LDCA » masqué pour le profil Saisie ; export agents + visibilité
   await cfgTab('visibilite'); await win.waitForSelector('#v-save');
-  await win.uncheck('[data-c="outils.rca"][data-p=saisie]'); await win.click('#v-save'); await win.waitForTimeout(400); await shot('30_visibilite');
+  await win.uncheck('[data-c="outils.rca"][data-p=saisie]'); await win.uncheck('[data-c="reflexe"][data-p=accueil]'); await win.click('#v-save'); await win.waitForTimeout(400); await shot('30_visibilite');
+  await win.click('#b-home'); await win.waitForTimeout(300);
+  if (await win.$('[data-go=reflexe]') || !await win.$('[data-go=ambiance]')) throw new Error('colonne Accueil : tuile « Fiches réflexes » encore affichée (administrateur)');
   await cfgTab('agents'); await win.click('#d-exp'); await win.waitForTimeout(500); await shot('30b_agents_droits');
   await win.click('#b-admin'); await win.click('.modal .btn.pri'); await win.waitForSelector('#b-ident:not(.admin)');
   await win.click('#b-home'); await win.waitForTimeout(300);

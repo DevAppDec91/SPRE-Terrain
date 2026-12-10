@@ -54,9 +54,13 @@
         const d = p === 'visiteur' ? VIS_VISITEUR.includes(o) : true;
         v[k][p] = e && typeof e[p] === 'boolean' ? e[p] : d;
       }
+      // tuile de l'onglet affichée sur la page d'accueil, pour tous les profils, administrateur compris
+      // (permet de retirer de l'accueil un module en cours de développement)
+      if (!k.includes('.')) v[k].accueil = e && typeof e.accueil === 'boolean' ? e.accueil : true;
     }
     return v;
   }
+  const surAccueil = (vis, onglet) => { const o = PAR_ID[onglet]; return !o || o.admin || !vis[onglet] || vis[onglet].accueil !== false; };
   const visible = (vis, profil, cle) => profil === 'admin' || !!(vis[cle] && vis[cle][profil]);
   function niveau(vis, profil, onglet) {
     if (profil === 'admin') return 2;
@@ -96,6 +100,6 @@
     return o.some(x => niveau(vis, profil, x) >= 2);
   }
 
-  const api = { PROFILS, PROFILS_AGENT, NIVEAUX, ONGLETS, OUTILS_RP, ROUTES, TABLES, cles, visibilite, visible, niveau, masques, profilAgent, peutEcrire, ongletsParam };
+  const api = { PROFILS, PROFILS_AGENT, NIVEAUX, ONGLETS, OUTILS_RP, ROUTES, TABLES, cles, visibilite, visible, surAccueil, niveau, masques, profilAgent, peutEcrire, ongletsParam };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Droits = api;
 })(this);

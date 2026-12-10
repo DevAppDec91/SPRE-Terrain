@@ -358,17 +358,19 @@ async function cfgAgents(pane) {
 const VIS_PROFILS = Droits.PROFILS.filter(p => p.id !== 'admin');
 async function cfgVisibilite(pane) {
   const d = await api.droits(), V = JSON.parse(JSON.stringify(d.visibilite));
-  const ligne = (cle, lib, sous) => `<tr class="${sous ? '' : 'vis-onglet'}"><td style="${sous ? 'padding-left:28px' : 'font-weight:600'}">${esc(lib)}</td>${VIS_PROFILS.map(p => `<td style="text-align:center"><input type="checkbox" data-c="${esc(cle)}" data-p="${p.id}" ${V[cle][p.id] ? 'checked' : ''} style="width:22px;height:22px"></td>`).join('')}<td style="text-align:center" class="muted">✓</td></tr>`;
+  const cb = (cle, p, on) => `<td style="text-align:center"><input type="checkbox" data-c="${esc(cle)}" data-p="${p}" ${on ? 'checked' : ''} style="width:22px;height:22px"></td>`;
+  const ligne = (cle, lib, sous) => `<tr class="${sous ? '' : 'vis-onglet'}"><td style="${sous ? 'padding-left:28px' : 'font-weight:600'}">${esc(lib)}</td>${sous ? '<td></td>' : cb(cle, 'accueil', V[cle].accueil)}${VIS_PROFILS.map(p => cb(cle, p.id, V[cle][p.id])).join('')}<td style="text-align:center" class="muted">✓</td></tr>`;
   pane.innerHTML = `<div class="card"><h3>Ce qui est visible pour chaque profil</h3>
-    <p class="muted" style="margin-top:0">Pour chaque onglet et chaque élément qu'il contient. Un onglet décoché est masqué (tuile de l'accueil comprise) ; un élément décoché est retiré de la page. Dans les onglets visibles, le profil <b>Saisie</b> peut modifier, <b>Lecture seule</b> et <b>Hors liste</b> consultent seulement. L'onglet Configuration n'est visible que pour l'administrateur. La table est partagée par toutes les tablettes.</p>
-    <div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr><th>Onglet / élément</th>${VIS_PROFILS.map(p => `<th style="text-align:center">${esc(p.nom)}</th>`).join('')}<th style="text-align:center">Administrateur</th></tr></thead><tbody>
-    ${Droits.ONGLETS.map(o => o.admin ? `<tr class="vis-onglet"><td style="font-weight:600">${esc(o.lib)}</td>${VIS_PROFILS.map(() => '<td style="text-align:center" class="muted">—</td>').join('')}<td style="text-align:center" class="muted">✓</td></tr>`
+    <p class="muted" style="margin-top:0">Colonne <b>Accueil</b> : tuile de l'onglet affichée sur la page d'accueil, pour tout le monde (administrateur compris) ; décochée pour un module en cours de développement. Colonnes des profils : pour chaque onglet et chaque élément qu'il contient. Un onglet décoché est masqué (tuile de l'accueil comprise) ; un élément décoché est retiré de la page. Dans les onglets visibles, le profil <b>Saisie</b> peut modifier, <b>Lecture seule</b> et <b>Hors liste</b> consultent seulement. L'onglet Configuration n'est visible que pour l'administrateur. La table est partagée par toutes les tablettes.</p>
+    <div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr><th>Onglet / élément</th><th style="text-align:center">Accueil</th>${VIS_PROFILS.map(p => `<th style="text-align:center">${esc(p.nom)}</th>`).join('')}<th style="text-align:center">Administrateur</th></tr></thead><tbody>
+    ${Droits.ONGLETS.map(o => o.admin ? `<tr class="vis-onglet"><td style="font-weight:600">${esc(o.lib)}</td><td style="text-align:center" class="muted" title="Toujours affiché pour l'administrateur">✓</td>${VIS_PROFILS.map(() => '<td style="text-align:center" class="muted">—</td>').join('')}<td style="text-align:center" class="muted">✓</td></tr>`
       : ligne(o.id, o.lib, false) + o.el.map(e => ligne(o.id + '.' + e[0], e[1], true)).join('')).join('')}
     </tbody></table></div>
     <div class="bar" style="margin-top:12px"><button class="btn" id="v-def">Valeurs par défaut</button><span class="sp"></span><button class="btn pri" id="v-save">Enregistrer la visibilité</button></div></div>`;
   pane.addEventListener('change', e => {
     const c = e.target.dataset.c; if (!c) return;
     V[c][e.target.dataset.p] = e.target.checked;
+    if (e.target.dataset.p === 'accueil') return;
     // onglet décoché : ses éléments suivent ; élément coché : l'onglet aussi
     if (!c.includes('.')) $$(`[data-c^="${c}."][data-p="${e.target.dataset.p}"]`, pane).forEach(x => { x.checked = e.target.checked; V[x.dataset.c][x.dataset.p] = e.target.checked; });
     else if (e.target.checked) { const t = $(`[data-c="${c.split('.')[0]}"][data-p="${e.target.dataset.p}"]`, pane); t.checked = true; V[t.dataset.c][t.dataset.p] = true; }
@@ -380,22 +382,22 @@ async function cfgVisibilite(pane) {
 /* ---------- Agents et visibilité : export / import Excel ---------- */
 function exporterAgentsDroits(V) {
   const ag = ConfImport.exporter(refData()).find(sh => sh.name === 'Agents');
-  const rows = [['Clé', 'Onglet / élément', ...VIS_PROFILS.map(p => p.nom)]];
-  for (const o of Droits.ONGLETS) { if (o.admin) continue; rows.push([o.id, o.lib, ...VIS_PROFILS.map(p => V[o.id][p.id] ? 'Oui' : 'Non')]); for (const e of o.el) { const k = o.id + '.' + e[0]; rows.push([k, '   ' + e[1], ...VIS_PROFILS.map(p => V[k][p.id] ? 'Oui' : 'Non')]); } }
+  const rows = [['Clé', 'Onglet / élément', 'Accueil', ...VIS_PROFILS.map(p => p.nom)]];
+  for (const o of Droits.ONGLETS) { if (o.admin) continue; rows.push([o.id, o.lib, V[o.id].accueil === false ? 'Non' : 'Oui', ...VIS_PROFILS.map(p => V[o.id][p.id] ? 'Oui' : 'Non')]); for (const e of o.el) { const k = o.id + '.' + e[0]; rows.push([k, '   ' + e[1], '', ...VIS_PROFILS.map(p => V[k][p.id] ? 'Oui' : 'Non')]); } }
   api.writeExcel('Agents_et_visibilite_SPRE_Terrain_' + UI.today() + '.xlsx', [
     { name: 'Agents', rows: ag.rows, cols: ag.rows[0].map(h => Math.max(12, Math.min(40, String(h).length + 2))) },
-    { name: 'Visibilité', rows, cols: [24, 44, ...VIS_PROFILS.map(() => 18)] }]);
+    { name: 'Visibilité', rows, cols: [24, 44, 10, ...VIS_PROFILS.map(() => 18)] }]);
 }
 function lireVisibilite(sheets) {
   const sh = (sheets || []).find(s => /visib|droit/i.test(s.name)); if (!sh) return null;
   const R = sh.rows || [], h = R.findIndex(r => (r || []).some(c => /^cl[eé]$/i.test(String(c ?? '').trim()))); if (h < 0) return null;
-  const H = R[h].map(c => UI.norm(c)), cols = VIS_PROFILS.map(p => ({ p: p.id, i: H.findIndex(x => x === UI.norm(p.nom) || x === p.id) }));
+  const H = R[h].map(c => UI.norm(c)), cols = [...VIS_PROFILS.map(p => ({ p: p.id, i: H.findIndex(x => x === UI.norm(p.nom) || x === p.id) })), { p: 'accueil', i: H.findIndex(x => x === 'accueil') }];
   const V = {}, erreurs = [], connues = new Set(Droits.cles());
   for (const r of R.slice(h + 1)) {
     const k = String((r || [])[0] ?? '').trim(); if (!k) continue;
     if (!connues.has(k)) { erreurs.push('clé inconnue : ' + k); continue; }
     V[k] = {};
-    for (const c of cols) if (c.i >= 0) { const t = UI.norm(r[c.i]); if (/^(oui|o|x|1|vrai)/.test(t)) V[k][c.p] = true; else if (/^(non|n|0|faux)/.test(t)) V[k][c.p] = false; }
+    for (const c of cols) if (c.i >= 0 && !(c.p === 'accueil' && k.includes('.'))) { const t = UI.norm(r[c.i]); if (/^(oui|o|x|1|vrai)/.test(t)) V[k][c.p] = true; else if (/^(non|n|0|faux)/.test(t)) V[k][c.p] = false; }
   }
   return { V, erreurs, n: Object.keys(V).length };
 }

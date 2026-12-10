@@ -41,6 +41,8 @@ App.route('home', {
       </div></div>`;
     // tuiles des onglets non autorisés pour le profil : masquées (et rubriques vides retirées)
     $$('.tile[data-go]', v).forEach(t => { if (t.dataset.go !== 'aide' && App.niveau(t.dataset.go, t.dataset.p ? JSON.parse(t.dataset.p) : {}) === 0) t.remove(); });
+    // onglets retirés de l'accueil (Configuration → Visibilité, colonne « Accueil ») : pour tous, administrateur compris
+    $$('.tile[data-go]', v).forEach(t => { const o = Droits.ROUTES[t.dataset.go]; if (o && !Droits.surAccueil(App.droits.visibilite, o)) t.remove(); });
     $$('.tiles', v).forEach(g => { if (!g.children.length) { if (g.previousElementSibling && g.previousElementSibling.matches('h2.sec')) g.previousElementSibling.remove(); g.remove(); } });
     if (App.droits.profil === 'visiteur') v.firstElementChild.insertAdjacentHTML('afterbegin', `<ul class="alerts"><li>Compte Windows « ${esc(App.droits.compte)} » absent de la liste des agents : consultation seulement. Bouton 🔑 pour le mode administrateur.</li></ul>`);
     v.onclick = e => {

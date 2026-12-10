@@ -267,6 +267,8 @@ Il existe 1 interface sur le système :
     ok(D.peutEcrire(V, 'saisie', 'ambiance') && !D.peutEcrire(V, 'lecture', 'ambiance') && !D.peutEcrire(V, 'saisie', 'agents') && !D.peutEcrire(V, 'saisie', 'materiels') && D.peutEcrire(V, 'admin', 'agents'), 'droits : tables du référentiel réservées à l\'administrateur');
     const V2 = D.visibilite({ zonage: { saisie: false }, 'outils.rca': { lecture: false }, x: { saisie: 1 } });
     ok(D.niveau(V2, 'saisie', 'zonage') === 0 && !D.peutEcrire(V2, 'saisie', 'zonage') && D.masques(V2, 'lecture', 'outils').length === 1 && D.masques(V2, 'saisie', 'outils').length === 0, 'droits : onglet ou élément masqué par la table de visibilité');
+    const V3 = D.visibilite({ reflexe: { accueil: false } });
+    ok(D.surAccueil(V, 'reflexe') && !D.surAccueil(V3, 'reflexe') && D.surAccueil(V3, 'config') && D.niveau(V3, 'admin', 'reflexe') === 2, 'visibilité : onglet retiré de l\'accueil pour tous (accès inchangé)');
     ok(D.profilAgent({ modification: 1 }) === 'admin' && D.profilAgent({}) === 'saisie' && D.profilAgent({ profil: 'lecture' }) === 'lecture' && D.profilAgent(null) === 'visiteur', 'droits : profil des agents (anciennes fiches comprises)');
     ok(D.ongletsParam('visibilite') === null && D.ongletsParam('admin_mdp') === null && D.ongletsParam('strategie_data')[0] === 'strategie', 'droits : paramètres réservés à l\'administrateur');
     const outilsPage = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'js', 'modules', 'embeds.js'), 'utf8');
