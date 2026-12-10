@@ -76,26 +76,30 @@ const errors = [];
   await shot('05_agents');
 
   // suivi : import F7 puis saisie avec changement d'appareil
-  await win.click('#b-home'); await win.click('[data-go=suivi]'); await win.waitForSelector('#s-emis'); await shot('05b_suivi_choix'); await win.selectOption('#s-emis', { label: 'E1 Cheminée principale' }); await win.waitForSelector('#b-imp'); const nbS = await win.$$eval('#s-type button', b => b.map(x => x.textContent)); console.log('surveillances en suivi :', nbS.join(', ')); if (nbS.includes('Barboteur H3')) throw new Error('Barboteur H3 non coché mais présent dans le suivi');
-  await mockOpen(F7); await win.click('#b-imp');
+  await win.click('#b-home'); await win.click('[data-go=suivi]'); await win.waitForSelector('#s-emis'); await shot('05b_suivi_choix'); await win.selectOption('#s-emis', { label: 'E1 Cheminée principale' }); await win.waitForSelector('.fiche-surv'); const nbS = await win.$$eval('.fiche-surv h3', b => b.map(x => x.textContent)); if (nbS.length < 2) throw new Error('toutes les surveillances doivent être affichées sur la même page'); await win.click('.tabs [data-o=param]'); await win.waitForSelector('#b-imp'); console.log('surveillances en suivi :', nbS.join(', ')); if (nbS.includes('Barboteur H3')) throw new Error('Barboteur H3 non coché mais présent dans le suivi');
+  await mockOpen(F7); await win.click('#b-imp'); await win.click('.modal .tile[data-i="0"]');
   await win.click('.modal .tile >> text=PIAFF avec report in situ');
   await win.waitForSelector('#imp-par'); await shot('06_import_f7');
   await win.click('.modal .btn.pri'); await win.waitForTimeout(800);
-  const rows = await win.$$eval('#s-tab tbody tr', r => r.length);
+  const rows = await win.$$eval('.fiche-surv[data-k="0"] tbody tr', r => r.length);
   console.log('lignes de suivi après import :', rows);
   // planning modifiable ligne par ligne : durée → date recalculée ; puis suppression de dates par lot
-  await win.click('#b-edplan'); await win.waitForSelector('#s-tab input[data-c=duree]');
-  const d3 = await win.$eval('#s-tab tr[data-i="2"] [data-c=date]', e => e.value);
-  await win.fill('#s-tab tr[data-i="3"] [data-c=duree]', '10'); await win.press('#s-tab tr[data-i="3"] [data-c=duree]', 'Enter'); await win.$eval('#s-tab tr[data-i="3"] [data-c=duree]', e => e.dispatchEvent(new Event('change', { bubbles: true })));
+  await win.click('#b-edplan'); await win.waitForSelector('#s-plan input[data-c=duree]');
+  const d3 = await win.$eval('#s-plan tr[data-i="2"] [data-c=date]', e => e.value);
+  await win.fill('#s-plan tr[data-i="3"] [data-c=duree]', '10'); await win.press('#s-plan tr[data-i="3"] [data-c=duree]', 'Enter'); await win.waitForTimeout(300); await win.evaluate(() => { const e = document.querySelector('#s-plan tr[data-i="3"] [data-c=duree]'); if (e && e.value !== '10') return; if (e) e.dispatchEvent(new Event('change', { bubbles: true })); });
   await win.waitForTimeout(700);
-  const d4 = await win.$eval('#s-tab tr[data-i="3"] [data-c=date]', e => e.value), att = new Date(Date.parse(d3 + 'T12:00:00Z') + 10 * 864e5).toISOString().slice(0, 10);
+  const d4 = await win.$eval('#s-plan tr[data-i="3"] [data-c=date]', e => e.value), att = new Date(Date.parse(d3 + 'T12:00:00Z') + 10 * 864e5).toISOString().slice(0, 10);
   console.log('planning modifié : ligne 4 →', d4, '(attendu', att + ')');
   if (d4 !== att) throw new Error('durée modifiée : date non recalculée');
-  await shot('06b_planning_modifiable'); await win.click('#b-edplan'); await win.waitForSelector('#s-tab tr.click');
-  await win.click('#b-supp'); await win.waitForSelector('#sd-L input'); await win.click('#sd-rien');
+  await shot('06b_planning_modifiable'); await win.click('#b-edplan'); await win.waitForSelector('.fiche-surv tr.click');
+  await win.click('#b-supp'); await win.waitForSelector('#sd-L input');
+  const nTot = await win.$$eval('#sd-L input', I => I.length); await win.fill('#sd-du', '2026-07-01'); const nPl = await win.$$eval('#sd-L input', I => I.length);
+  await win.click('#sd-rien'); await win.click('#sd-tout'); const nCo = await win.$$eval('#sd-L input:checked', I => I.length);
+  console.log('suppression : plage du 01/07 →', nPl, 'date(s) sur', nTot, '· tout cocher →', nCo); if (!(nPl < nTot) || nCo !== nPl) throw new Error('plage de dates / tout cocher sans effet');
+  await win.fill('#sd-du', '2026-01-01'); await win.click('#sd-rien');
   await win.$$eval('#sd-L input', I => I.slice(-2).forEach(x => { x.checked = true; x.dispatchEvent(new Event('change', { bubbles: true })); }));
-  await win.click('.modal .btn.danger'); await win.waitForSelector('.modal >> text=Suppression par lot'); await win.click('.modal .btn.pri >> text=Supprimer'); await win.waitForTimeout(800);
-  const restant = await win.$$eval('#s-tab tbody tr', t => t.length); console.log('lignes après suppression par lot :', restant);
+  await win.click('.modal .btn.danger'); await win.waitForSelector('.modal >> text=Suppression par lot'); await win.click('.modal .btn.pri >> text=Supprimer'); await win.waitForFunction(() => document.querySelectorAll('.fiche-surv[data-k="0"] tbody tr').length === 46, null, { timeout: 8000 }).catch(() => {});
+  const restant = await win.$$eval('.fiche-surv[data-k="0"] tbody tr', t => t.length); console.log('lignes après suppression par lot :', restant);
   if (restant !== 46) throw new Error('suppression par lot : ' + restant + ' ligne(s)');
   // redimensionnement automatique : le facteur d'affichage suit la taille de la fenêtre
   const z1 = await win.evaluate(() => window.devicePixelRatio);
@@ -105,12 +109,13 @@ const errors = [];
   console.log('affichage automatique : facteur', z1, '→', z2, 'en 1920 × 1200');
   if (!(z2 > z1 * 1.3)) throw new Error('redimensionnement automatique inopérant');
   // saisie du 1er relevé puis du 2e avec changement d'appareil
-  await win.click('#s-tab tbody tr:nth-child(1)'); await win.waitForSelector('.modal [data-k=releve]');
+  await win.click('.fiche-surv[data-k="0"] tbody tr:nth-child(1)'); await win.waitForSelector('.modal [data-k=releve]');
+  const opAuto = await win.$eval('.modal [data-k=operateur]', e => e.value); console.log('opérateur automatique :', opAuto); if (!/CURIE/.test(opAuto)) throw new Error('opérateur non renseigné automatiquement');
   await win.click('.modal [data-k=releve]'); await win.waitForSelector('#vk.vk-on'); await shot('07_clavier_num');
   for (const k of ['1', '0', '0', '0']) await win.click(`#vk button[data-c="${k}"]`);
   await win.click('#vk [data-a=ok]');
   await win.click('.modal .btn.pri'); await win.waitForTimeout(500);
-  await win.click('#s-tab tbody tr:nth-child(2)'); await win.waitForSelector('.modal [data-k=changement]');
+  await win.click('.fiche-surv[data-k="0"] tbody tr:nth-child(2)'); await win.waitForSelector('.modal [data-k=changement]');
   await win.check('.modal [data-k=changement]');
   await win.fill('.modal [data-k=ancien_final]', '1250'); await win.fill('.modal [data-k=nouvel_appareil]', 'PIAFF-0057');
   await win.fill('.modal [data-k=nouveau_initial]', '0'); await win.fill('.modal [data-k=releve]', '210');
@@ -119,21 +124,20 @@ const errors = [];
   await win.click('.modal .btn.pri'); await win.waitForTimeout(600);
   await shot('09_suivi_piaff');
   // date : calendrier
-  await win.click('#b-add'); await win.click('.modal [data-k=date]'); await win.waitForSelector('#vk .vk-cal'); await shot('10_calendrier');
+  await win.click('#b-add'); await win.click('.modal .tile[data-i="0"]'); await win.click('.modal [data-k=date]'); await win.waitForSelector('#vk .vk-cal'); await shot('10_calendrier');
   await win.click('#vk [data-a=hide]'); await win.click('.modal [data-k=commentaire]'); await win.waitForSelector('#vk.vk-on .vk-row'); await shot('11_clavier_texte');
   await win.click('.modal [data-x]');
   // barboteur
-  await win.click('#s-type button:nth-child(2)'); await win.waitForTimeout(400);
-  await win.click('#b-add'); await win.fill('.modal [data-k=date]', '2026-01-02'); await win.fill('.modal [data-k=releve]', '10');
+  await win.click('#b-add'); await win.click('.modal .tile[data-i="1"]'); await win.fill('.modal [data-k=date]', '2026-01-02'); await win.fill('.modal [data-k=releve]', '10');
   await win.click('.modal .btn.pri'); await win.waitForTimeout(400);
-  await win.click('#b-add'); await win.fill('.modal [data-k=date]', '2026-01-09'); await win.fill('.modal [data-k=releve]', '13,3');
+  await win.click('#b-add'); await win.click('.modal .tile[data-i="1"]'); await win.fill('.modal [data-k=date]', '2026-01-09'); await win.fill('.modal [data-k=releve]', '13,3');
   for (let i = 0; i < 4; i++) await win.fill(`.modal [data-k=bib${i}]`, String(140 + i));
   await win.click('.modal [data-k=sequence] [data-v=Oui]'); await win.dispatchEvent('.modal [data-k=releve]', 'change');
   await shot('12_barboteur_saisie');
   await win.click('.modal .btn.pri'); await win.waitForTimeout(500);
-  await win.selectOption('#s-an', '2026'); await win.waitForTimeout(400);
+  await win.click('.tabs [data-o=sel]'); await win.selectOption('#s-an', '2026'); await win.waitForTimeout(400);
   await shot('13_suivi_barboteur');
-  await win.click('#b-pdf'); await win.waitForTimeout(2500);
+  await win.click('.fiche-surv[data-k="1"] [data-pdf]'); await win.waitForTimeout(2500);
 
   // requalification F11
   await win.click('#b-home'); await win.click('[data-go=requalifs]'); await win.click('#b-new'); await win.waitForSelector('[data-k=emissaire_id]');
@@ -152,6 +156,15 @@ const errors = [];
   await win.click('#pl-go'); await win.click('.modal .btn.pri'); await win.waitForSelector('#pl-res .alerts'); await shot('15c_planning_envoi');
   console.log('envoi planning :', await win.$eval('#pl-res', e => e.innerText.replace(/\s+/g, ' ').slice(0, 300)));
   await win.evaluate(() => App.go('suivi', { annee: 2027 })); await win.waitForTimeout(800); await shot('15d_suivi_2027');
+  // planning commun : la durée modifiée déplace la date de toutes les surveillances
+  await win.selectOption('#s-emis', { label: 'E1 Cheminée principale' }); await win.waitForSelector('.fiche-surv');
+  await win.evaluate(() => { App.setParams({ onglet: 'param', edplan: 1 }); App.render(); }); await win.waitForSelector('#s-plan tr[data-i="3"] [data-c=duree]');
+  const p3 = await win.$eval('#s-plan tr[data-i="2"] [data-c=date]', e => e.value);
+  await win.fill('#s-plan tr[data-i="3"] [data-c=duree]', '9'); await win.press('#s-plan tr[data-i="3"] [data-c=duree]', 'Enter'); await win.waitForTimeout(900);
+  const p4 = new Date(Date.parse(p3 + 'T12:00:00Z') + 9 * 864e5).toISOString().slice(0, 10);
+  const nb4 = await win.evaluate(async d => (await api.list('suivi', { where: { emissaire_id: App.cur.params.emis } })).filter(r => r.date === d).length, p4);
+  console.log('planning commun :', p4, '→', nb4, 'surveillance(s) déplacée(s)'); if (nb4 < 2) throw new Error('modification du planning non appliquée à toutes les surveillances');
+  await shot('15e_planning_commun');
   // zonage
   await win.click('#b-home'); await win.click('[data-go=zonage]'); await mockOpen(ZON); await win.click('#b-imp'); await win.waitForSelector('#z-rep');
   await win.click('.modal .btn.pri'); await win.waitForTimeout(600); await shot('16_zonage');

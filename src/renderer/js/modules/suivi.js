@@ -13,7 +13,7 @@ function suiviCtx(p) {
 const U = prof => prof.compteur === 'horaire' ? 'h' : 'm³';
 
 App.route('suivi', {
-  title: 'Suivi des émissaires', sub: 'F7-SPRE-DIR-PR-006 · fiche adaptée au type de prélèvement',
+  title: 'Suivi des émissaires', sub: 'F7-SPRE-DIR-PR-006 · toutes les surveillances de l\'émissaire sur la même page',
   async render(v, p) {
     // sélections par défaut
     if (p.emis && !p.inst) p.inst = (Ref.cibleOf(p.emis) || {}).installation_id;
@@ -23,68 +23,93 @@ App.route('suivi', {
     if (!p.emis && emisL.length === 1) p.emis = emisL[0].id;
     const emis = Ref.cibleOf(p.emis);
     const survL = emis ? Ref.survsEnSuivi(emis) : [];
-    if (emis && (!p.type || !survL.some(s => s.type_id === p.type))) p.type = survL[0] ? survL[0].type_id : null;
     if (!p.annee) p.annee = new Date().getFullYear();
+    if (!p.onglet) p.onglet = 'sel';
     App.setParams(p);
 
-    const all = p.emis && p.type ? await api.list('suivi', { where: { emissaire_id: p.emis, type_id: p.type } }) : [];
-    const years = new Set([new Date().getFullYear(), +p.annee]); all.forEach(r => { const y = +String(r.date || '').slice(0, 4); if (y) years.add(y); });
+    const toutes = emis ? await api.list('suivi', { where: { emissaire_id: p.emis } }) : [];
+    const years = new Set([new Date().getFullYear(), +p.annee]); toutes.forEach(r => { const y = +String(r.date || '').slice(0, 4); if (y) years.add(y); });
+    // une fiche par surveillance (PIAFF, barboteur…) : contexte, lignes, calculs
+    const fiches = survL.map(sv => {
+      const ctx = suiviCtx(Object.assign({}, p, { type: sv.type_id }));
+      const all = toutes.filter(r => r.type_id === sv.type_id);
+      const res = Calc.calcSuivi(all, ctx.prof);
+      return { ctx, all, res, shown: res.filter(o => String(o.row.date || '').startsWith(String(p.annee))) };
+    }).filter(f => f.ctx.prof);
 
+    const onglet = p.onglet === 'param' && fiches.length ? 'param' : 'sel';
     v.innerHTML = `<div class="wrap">
-      <div class="card"><div class="form">
+      <div class="card"><div class="tabs" style="margin:-4px 0 12px"><button data-o="sel" class="${onglet === 'sel' ? 'on' : ''}">Sélection</button><button data-o="param" class="${onglet === 'param' ? 'on' : ''}" ${fiches.length ? '' : 'disabled'}>Paramètres</button></div>
+        ${onglet === 'sel' ? `<div class="form">
         <div class="fld"><label>Installation</label><select id="s-inst" data-kb="none"><option value=""></option>${Ref.inst.map(i => `<option value="${i.id}" ${i.id === p.inst ? 'selected' : ''}>${esc(i.nom)}</option>`).join('')}</select></div>
-        <div class="fld"><label>Émissaire / balise</label><select id="s-emis" data-kb="none"><option value=""></option>${[['emissaire', 'Émissaires'], ['balise', 'Balises']].map(([k, l]) => { const L = emisL.filter(e => e.kind === k); return L.length ? `<optgroup label="${l}">${L.map(e => `<option value="${e.id}" ${e.id === p.emis ? 'selected' : ''}>${esc(e.nom)}${e.numero ? ' (' + esc(e.numero) + ')' : ''}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></div>
-        <div class="fld"><label>Surveillance</label><div class="seg" id="s-type">${survL.map(s => `<button data-v="${s.type_id}" class="${s.type_id === p.type ? 'on' : ''}">${esc(Ref.typeOf(s.type_id).nom)}</button>`).join('') || '<span class="muted small" style="padding:12px">—</span>'}</div></div>
+        <div class="fld"><label>Émissaire / balise</label><select id="s-emis" data-kb="none"><option value=""></option>${[['emissaire', 'Émissaires'], ['balise', 'Balises']].map(([k, l]) => { const L = emisL.filter(e => e.kind === k); return L.length ? `<optgroup label="${l}">${L.map(e => `<option value="${e.id}" ${e.id === p.emis ? 'selected' : ''}>${esc(e.nom)}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></div>
         <div class="fld"><label>Année</label><select id="s-an" data-kb="none">${[...years].sort().map(y => `<option ${y === +p.annee ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
-      </div></div><div id="s-body"></div></div>`;
-    $('#s-inst', v).onchange = e => { App.cur.params = { inst: e.target.value, annee: p.annee }; App.render(); };
-    $('#s-emis', v).onchange = e => { App.cur.params = { inst: p.inst, emis: e.target.value, annee: p.annee }; App.render(); };
-    $$('#s-type button', v).forEach(b => b.onclick = () => { App.setParams({ type: b.dataset.v }); App.render(); });
-    $('#s-an', v).onchange = e => { App.setParams({ annee: +e.target.value }); App.render(); };
+      </div>` : `<div class="bar" style="margin:0;flex-wrap:wrap">
+        <button class="btn pri" id="b-add">＋ Prélèvement</button><button class="btn" id="b-plan">Générer le planning</button>
+        <button class="btn ${p.edplan ? 'pri' : ''}" id="b-edplan">${p.edplan ? '✓ Fin de la modification du planning' : 'Modifier le planning'}</button><button class="btn" id="b-supp">Supprimer des dates…</button>
+        <button class="btn" id="b-imp">Importer une fiche F7 (Excel)</button><button class="btn" id="b-plan12">Planning F12</button><button class="btn" id="b-emis">Paramètres ${emis && emis.kind === 'balise' ? 'balise' : 'émissaire'}</button></div>`}
+      </div><div id="s-body"></div></div>`;
+    $$('.tabs [data-o]', v).forEach(b => b.onclick = () => { if (!b.disabled) { App.setParams({ onglet: b.dataset.o }); App.render(); } });
+    if (onglet === 'sel') {
+      $('#s-inst', v).onchange = e => { App.cur.params = { inst: e.target.value, annee: p.annee }; App.render(); };
+      $('#s-emis', v).onchange = e => { App.cur.params = { inst: p.inst, emis: e.target.value, annee: p.annee }; App.render(); };
+      $('#s-an', v).onchange = e => { App.setParams({ annee: +e.target.value }); App.render(); };
+    }
 
     const body = $('#s-body', v);
-    if (!Ref.inst.length) { body.innerHTML = `<div class="empty">Aucune installation. Crée d'abord les installations et leurs émissaires (Référentiel → Installations).</div>`; return; }
+    if (!Ref.inst.length) { body.innerHTML = `<div class="empty">Aucune installation. Crée d'abord les installations et leurs émissaires (Configuration → Installations & émissaires).</div>`; return; }
     if (!emis) { body.innerHTML = `<div class="empty">${emisL.length ? 'Choisis une installation puis un émissaire ou une balise.' : 'Aucun moyen de surveillance avec « Remplir la fiche de suivi » coché pour cette installation (Configuration → Installations & émissaires).'}</div>`; return; }
-    if (!p.type) { body.innerHTML = `<div class="empty">Aucun moyen de surveillance avec « Remplir la fiche de suivi » coché pour cet élément. <button class="btn" id="go-e">Définir les surveillances</button></div>`; $('#go-e', body).onclick = () => App.go('installation', { id: emis.installation_id, tab: emis.kind === 'balise' ? 'bal' : 'emis' }); return; }
+    if (!fiches.length) { body.innerHTML = `<div class="empty">Aucun moyen de surveillance avec « Remplir la fiche de suivi » coché pour cet élément. <button class="btn" id="go-e">Définir les surveillances</button></div>`; $('#go-e', body).onclick = () => App.go('installation', { id: emis.installation_id, tab: emis.kind === 'balise' ? 'bal' : 'emis' }); return; }
 
-    const ctx = suiviCtx(p), prof = ctx.prof;
-    const res = Calc.calcSuivi(all, prof);
-    const shown = res.filter(o => String(o.row.date || '').startsWith(String(p.annee)));
+    if (onglet === 'param') {
+      const ctx0 = fiches[0].ctx;
+      $('#b-add', v).onclick = async () => { const f = await choisirFiche(fiches, 'Nouveau prélèvement'); if (f) editPrelevement(f.ctx, f.all, null, p); };
+      $('#b-plan', v).onclick = () => genPlanning(fiches, p);
+      $('#b-edplan', v).onclick = () => { App.setParams({ edplan: p.edplan ? 0 : 1 }); App.render(); };
+      $('#b-supp', v).onclick = () => supprimerDates(fiches, p);
+      $('#b-imp', v).onclick = async () => { const f = await choisirFiche(fiches, 'Importer une fiche F7 : surveillance concernée'); if (f) importF7(f.ctx, f.all, p); };
+      $('#b-plan12', v).onclick = () => App.go('planning');
+      $('#b-emis', v).onclick = () => App.go('installation', { id: ctx0.emis.installation_id, tab: ctx0.table === 'balises' ? 'bal' : 'emis' });
+    }
+
+    // un seul cadre compact pour les paramètres de toutes les surveillances
     const alerts = [];
-    if (prof.compteur === 'metrique' && !prof.debit_th) alerts.push(['bad', "Débit théorique non défini pour cet émissaire : les volumes attendus ne peuvent pas être calculés. Renseigne-le dans l'émissaire."]);
-    shown.forEach(o => o.alertes.forEach(a => alerts.push(['', `${UI.date(o.row.date)} (${esc(o.row.periode || '')}) : ${a}`])));
-    const nc = shown.filter(o => o.conforme === false).length, done = shown.filter(o => o.conforme !== null).length;
-
+    fiches.forEach(({ ctx, shown }) => {
+      if (ctx.prof.compteur === 'metrique' && !ctx.prof.debit_th) alerts.push(['bad', `${esc(ctx.type.nom)} : débit théorique non défini, les volumes attendus ne peuvent pas être calculés.`]);
+      shown.forEach(o => o.alertes.forEach(a => alerts.push(['', `${esc(ctx.type.nom)} · ${UI.date(o.row.date)} (${esc(o.row.periode || '')}) : ${a}`])));
+    });
+    const bilan = shown => { const nc = shown.filter(o => o.conforme === false).length, done = shown.filter(o => o.conforme !== null).length; return !done ? '<span class="muted">aucun contrôle</span>' : `${done} contrôlé(s) ${nc ? `<span class="badge b-bad">${nc} non conforme(s)</span>` : '<span class="badge b-ok">conforme</span>'}`; };
     body.innerHTML = `
-      <div class="card"><div class="kv" style="grid-template-columns:repeat(4,auto 1fr)">
-        <span>Surveillance</span><span>${esc(ctx.type.nom)}</span>
-        <span>Appareil</span><span>${esc(ctx.surv.appareil || '—')}</span>
-        ${prof.compteur === 'aucun' ? `<span>Relevé</span><span>valeur${prof.unite_valeur ? ' (' + esc(prof.unite_valeur) + ')' : ''}</span><span></span><span></span>` : `
-        <span>Compteur</span><span>${prof.compteur === 'horaire' ? 'horaire (h)' : 'volumétrique (m³)'}</span>
-        <span>Débit théorique</span><span>${prof.debit_th ? UI.fmt(prof.debit_th, 4) + ' m³/h' : '—'}</span>
-        <span>Tolérance volume</span><span>± ${UI.fmt(prof.tolerance * 100, 1)} %</span>
-        ${prof.nb_biberons ? `<span>Biberons</span><span>${prof.nb_biberons} × ${UI.fmt(prof.vol_biberon)} ml, &gt; ${UI.fmt(prof.vol_biberon * (1 - prof.tol_biberon))} ml</span><span>Liquide</span><span>${esc(prof.liquide || '—')}</span>` : ''}`}
-        <span>Bilan ${p.annee}</span><span>${done} contrôlé(s) · ${nc ? `<span class="badge b-bad">${nc} non conforme(s)</span>` : '<span class="badge b-ok">aucune non-conformité</span>'}</span>
-      </div></div>
+      <div class="card compact"><table class="t small"><thead><tr><th>Surveillance</th><th>Appareil</th><th>Compteur</th><th class="n">Débit théorique</th><th class="n">Tolérance</th><th>Biberons</th><th>Liquide</th><th>Bilan ${p.annee}</th></tr></thead><tbody>
+        ${fiches.map(({ ctx, shown }) => { const pr = ctx.prof; return `<tr><td><b>${esc(ctx.type.nom)}</b></td><td>${esc(ctx.surv.appareil || '—')}</td>
+          <td>${pr.compteur === 'aucun' ? 'valeur' + (pr.unite_valeur ? ' (' + esc(pr.unite_valeur) + ')' : '') : pr.compteur === 'horaire' ? 'horaire (h)' : 'volumétrique (m³)'}</td>
+          <td class="n">${pr.compteur !== 'aucun' && pr.debit_th ? UI.fmt(pr.debit_th, 4) + ' m³/h' : '—'}</td><td class="n">${pr.compteur !== 'aucun' ? '± ' + UI.fmt(pr.tolerance * 100, 1) + ' %' : '—'}</td>
+          <td>${pr.nb_biberons ? `${pr.nb_biberons} × ${UI.fmt(pr.vol_biberon)} ml, &gt; ${UI.fmt(pr.vol_biberon * (1 - pr.tol_biberon))} ml` : '—'}</td><td>${esc(pr.liquide || '—')}</td><td>${bilan(shown)}</td></tr>`; }).join('')}
+      </tbody></table></div>
       ${alerts.length ? `<ul class="alerts">${alerts.slice(0, 12).map(([c, t]) => `<li class="${c}">${t}</li>`).join('')}</ul>` : ''}
-      <div class="bar"><button class="btn pri" id="b-add">＋ Prélèvement</button><button class="btn" id="b-plan">Générer le planning</button><button class="btn ${p.edplan ? 'pri' : ''}" id="b-edplan">${p.edplan ? '✓ Fin de la modification du planning' : 'Modifier le planning'}</button><button class="btn" id="b-supp">Supprimer des dates…</button><button class="btn" id="b-imp">Importer une fiche F7 (Excel)</button><span class="sp"></span>
-        <button class="btn" id="b-xl">Export Excel</button><button class="btn" id="b-pdf">PDF</button><button class="btn" id="b-plan12">Planning F12</button><button class="btn" id="b-emis">Paramètres ${ctx.lib.toLowerCase()}</button></div>
-      <div id="s-tab"></div>`;
-    $('#s-tab', body).innerHTML = p.edplan ? planningEditable(shown, prof, res) : suiviTable(shown, prof);
-    if (p.edplan) brancherPlanningEditable($('#s-tab', body), ctx, shown, res, prof);
-    else $$('#s-tab tr.click', body).forEach(tr => tr.onclick = () => editPrelevement(ctx, all, shown[+tr.dataset.i].row, p));
-    $('#b-edplan', body).onclick = () => { App.setParams({ edplan: p.edplan ? 0 : 1 }); App.render(); };
-    $('#b-supp', body).onclick = () => supprimerDates(ctx, all, p);
-    $('#b-add', body).onclick = () => editPrelevement(ctx, all, null, p);
-    $('#b-plan', body).onclick = () => genPlanning(ctx, all, p);
-    $('#b-imp', body).onclick = () => importF7(ctx, all, p);
-    $('#b-xl', body).onclick = () => exportSuivi(ctx, shown, p);
-    $('#b-pdf', body).onclick = () => pdfSuivi(ctx, shown, p);
-    $('#b-emis', body).onclick = () => App.go('installation', { id: ctx.emis.installation_id, tab: ctx.table === 'balises' ? 'bal' : 'emis' });
-    $('#b-plan12', body).onclick = () => App.go('planning');
-    const t = $('#s-tab tr.today', body), w = $('#s-tab .tbl-wrap', body); if (t && w) w.scrollTop = Math.max(0, t.offsetTop - w.clientHeight / 2);
+      ${p.edplan ? `<div class="card"><h3 style="margin-top:0">Planning commun à toutes les surveillances</h3><div id="s-plan"></div></div>`
+        : fiches.map((f, k) => `<div class="card fiche-surv" data-k="${k}"><div class="bar" style="margin:0 0 8px"><h3 style="margin:0">${esc(f.ctx.type.nom)}</h3><span class="sp"></span>
+            <button class="btn sm" data-xl="${k}">Export Excel</button><button class="btn sm" data-pdf="${k}">PDF</button></div><div class="s-tab">${suiviTable(f.shown, f.ctx.prof)}</div></div>`).join('')}`;
+    if (p.edplan) { $('#s-plan', body).innerHTML = planningCommun(fiches, p); brancherPlanningCommun($('#s-plan', body), fiches, p); return; }
+    $$('.fiche-surv', body).forEach(card => {
+      const f = fiches[+card.dataset.k];
+      $$('tr.click', card).forEach(tr => tr.onclick = () => editPrelevement(f.ctx, f.all, f.shown[+tr.dataset.i].row, p));
+      $('[data-xl]', card).onclick = () => exportSuivi(f.ctx, f.shown, p);
+      $('[data-pdf]', card).onclick = () => pdfSuivi(f.ctx, f.shown, p);
+      const t = $('tr.today', card), w = $('.tbl-wrap', card); if (t && w) w.scrollTop = Math.max(0, t.offsetTop - w.clientHeight / 2);
+    });
   }
 });
+
+/* choix d'une surveillance de l'émissaire (s'il y en a plusieurs) */
+function choisirFiche(fiches, titre) {
+  if (fiches.length === 1) return Promise.resolve(fiches[0]);
+  return new Promise(res => {
+    let pick = null;
+    const m = UI.modal({ title: titre, onClose: () => res(pick), body: `<div class="tiles">${fiches.map((f, i) => `<button class="tile" style="--tc:var(--c${i % 6 + 1});min-height:90px" data-i="${i}"><div><div class="tt">${esc(f.ctx.type.nom)}</div></div><div class="st">${f.all.length} ligne(s)</div></button>`).join('')}</div>` });
+    $$('.tile', m.body).forEach(t => t.onclick = () => { pick = fiches[+t.dataset.i]; m.close(); });
+  });
+}
 
 function suiviCols(prof) {
   const u = U(prof), f = UI.fmt;
@@ -123,7 +148,9 @@ function suiviTable(shown, prof) {
 /* ---------- saisie d'un prélèvement ---------- */
 function editPrelevement(ctx, all, row, p) {
   const prof = ctx.prof, isNew = !row, u = U(prof);
-  row = row ? Object.assign({}, row) : { date: UI.today(), operateur: App.operatorName(), sequence: '' };
+  row = row ? Object.assign({}, row) : { date: UI.today(), sequence: '' };
+  // opérateur renseigné automatiquement (agent identifié par son compte Windows) s'il est vide
+  if (!row.operateur) row.operateur = App.operatorName();
   // ligne déjà renseignée (relevé, valeur ou biberons saisis)
   const rempli = !isNew && (Calc.num(row.releve) !== null || Calc.num(row.valeur) !== null || (row.biberons || []).some(b => Calc.num(b) !== null) || !!row.sequence || !!row.conforme_manuel);
   const hasPrev = all.some(r => r.id !== row.id && r.date && row.date && r.date < row.date);
@@ -218,19 +245,25 @@ function editPrelevement(ctx, all, row, p) {
   preview();
 }
 
-/* ---------- planning ---------- */
-function genPlanning(ctx, all, p) {
-  const y = +p.annee;
+/* ---------- planning : généré pour toutes les surveillances de l'émissaire ---------- */
+const choixSurv = (fiches, id) => `<div class="fld wide"><label>Surveillances concernées</label><div class="bar" style="margin:0;flex-wrap:wrap" id="${id}">${fiches.map((f, i) => `<label class="chk"><input type="checkbox" data-f="${i}" checked> ${esc(f.ctx.type.nom)}</label>`).join('')}</div></div>`;
+const survCochees = (root, id, fiches) => $$(`#${id} input:checked`, root).map(x => fiches[+x.dataset.f]);
+function genPlanning(fiches, p) {
+  const y = +p.annee, emis = fiches[0].ctx.emis;
   const F = [{ k: 'debut', l: 'Premier prélèvement', t: 'date' }, { k: 'pas', l: 'Intervalle (jours)', t: 'num' }, { k: 'fin', l: "Jusqu'au", t: 'date' }];
-  UI.modal({ title: 'Générer le planning ' + y + ' · ' + ctx.emis.nom, body: '<p class="muted">Crée les lignes de prélèvement (date + période) à compléter ensuite. Les dates déjà présentes sont conservées.</p>' + UI.form(F, { debut: `${y}-01-02`, pas: 7, fin: `${y}-12-31` }),
+  UI.modal({ title: 'Générer le planning ' + y + ' · ' + emis.nom, body: '<p class="muted">Crée les lignes de prélèvement (date + période) à compléter ensuite, pour toutes les surveillances cochées. Les dates déjà présentes sont conservées.</p>' + UI.form(F, { debut: `${y}-01-02`, pas: 7, fin: `${y}-12-31` }) + `<div class="form">${choixSurv(fiches, 'gp-surv')}</div>`,
     buttons: [{ label: 'Annuler' }, { label: 'Générer', cls: 'pri', onClick: async mm => {
-      const o = UI.read(mm.body, F);
+      const o = UI.read(mm.body, F), cib = survCochees(mm.body, 'gp-surv', fiches);
       const d0 = Calc.dateMs(o.debut), d1 = Calc.dateMs(o.fin), pas = Math.max(1, Math.round(o.pas || 7));
       if (d0 === null || d1 === null || d1 < d0) { UI.toast('Dates invalides.', 'bad'); return false; }
-      const exist = new Set(all.map(r => r.date)), dates = [];
+      if (!cib.length) { UI.toast('Coche au moins une surveillance.', 'bad'); return false; }
+      const dates = [];
       for (let d = d0; d <= d1; d += pas * 86400000) dates.push(new Date(d).toISOString().slice(0, 10));
-      const allDates = [...exist, ...dates];
-      const rows = dates.filter(d => !exist.has(d)).map(d => ({ emissaire_id: ctx.emis.id, type_id: ctx.type.id, annee: +d.slice(0, 4), date: d, periode: Calc.periodeAuto(d, allDates) }));
+      const rows = [];
+      cib.forEach(({ ctx, all }) => {
+        const exist = new Set(all.map(r => r.date)), allDates = [...exist, ...dates];
+        dates.filter(d => !exist.has(d)).forEach(d => rows.push({ emissaire_id: ctx.emis.id, type_id: ctx.type.id, annee: +d.slice(0, 4), date: d, periode: Calc.periodeAuto(d, allDates) }));
+      });
       await api.saveMany('suivi', rows);
       UI.toast(rows.length + ' ligne(s) créée(s).', 'ok'); App.render();
     } }] });
@@ -383,78 +416,114 @@ async function pdfSuivi(ctx, shown, p) {
 }
 if (typeof module !== 'undefined') module.exports = { parseF7Sheet };
 
-/* ---------- planning modifiable ligne par ligne : date de prélèvement et durée ----------
-   La durée d'une ligne est l'écart avec la date précédente : modifier la date recalcule la durée (et celle de la ligne
-   suivante) ; modifier la durée déplace la date (date précédente + durée). 1re ligne : durée initiale saisie. */
+/* ---------- planning commun, modifiable ligne par ligne ----------
+   Les dates de toutes les surveillances de l'émissaire sont regroupées : modifier une date (ou une durée) déplace
+   la ligne de chaque surveillance prévue à cette date. La durée est l'écart avec la date précédente ;
+   1re ligne : durée initiale. Une ligne déjà relevée demande un motif. */
 const ligneRemplie = r => Calc.num(r.releve) !== null || Calc.num(r.valeur) !== null || (r.biberons || []).some(b => Calc.num(b) !== null) || !!r.sequence || !!r.conforme_manuel;
-function planningEditable(shown, prof, res) {
-  if (!shown.length) return `<div class="empty">Aucune ligne pour cette année.</div>`;
-  return `<p class="muted small" style="margin:0 0 8px">Modification du planning : changez la date (la durée est recalculée depuis la date précédente) ou la durée (la date est déplacée). Une ligne déjà relevée demande un motif.</p>
-  <div class="tbl-wrap"><table class="t"><thead><tr><th>Date du prélèvement</th><th>Période</th><th class="n">Durée (j)</th><th>Relevé</th><th>Conforme</th></tr></thead><tbody>${shown.map((o, i) => {
-    const premier = res.indexOf(o) === 0;
-    return `<tr data-i="${i}"><td><input type="date" data-c="date" value="${esc(o.row.date || '')}" data-kb="date" style="max-width:180px"></td><td>${esc(o.row.periode || '')}</td>
-      <td class="n"><input data-c="duree" value="${o.duree === null || o.duree === undefined ? '' : UI.fmt(o.duree, 2)}" inputmode="decimal" data-kb="num" style="width:90px;text-align:right" title="${premier ? 'Durée initiale (1re ligne)' : 'Écart avec la date précédente'}"></td>
-      <td>${ligneRemplie(o.row) ? '<span class="badge b-ok">relevé</span>' : '<span class="muted">prévu</span>'}</td><td>${UI.yn(o.conforme)}</td></tr>`;
+function groupesPlanning(fiches, p) {
+  const G = new Map();
+  fiches.forEach((f, k) => f.res.forEach((o, idx) => {
+    const d = o.row.date; if (!d || !String(d).startsWith(String(p.annee))) return;
+    if (!G.has(d)) G.set(d, { date: d, items: [] });
+    G.get(d).items.push({ k, f, o, premier: idx === 0 });
+  }));
+  // dates de toutes les années (pour les bornes) et groupes de l'année affichée
+  const toutes = [...new Set(fiches.flatMap(f => f.all.map(r => r.date).filter(Boolean)))].sort();
+  return { groupes: [...G.values()].sort((a, b) => a.date.localeCompare(b.date)), toutes };
+}
+function planningCommun(fiches, p) {
+  const { groupes, toutes } = groupesPlanning(fiches, p);
+  if (!groupes.length) return `<div class="empty">Aucune ligne pour cette année.</div>`;
+  return `<p class="muted small" style="margin:0 0 8px">La modification s'applique à toutes les surveillances prévues à la même date. Changez la date (la durée est recalculée depuis la date précédente) ou la durée (la date est déplacée).</p>
+  <div class="tbl-wrap"><table class="t"><thead><tr><th>Date du prélèvement</th><th>Période</th><th class="n">Durée (j)</th>${fiches.map(f => `<th>${esc(f.ctx.type.nom)}</th>`).join('')}</tr></thead><tbody>${groupes.map((g, i) => {
+    const pos = toutes.indexOf(g.date), prev = pos > 0 ? toutes[pos - 1] : null;
+    const duree = prev ? Math.round((Date.parse(g.date) - Date.parse(prev)) / 864e5) : (g.items.find(x => x.premier) || {}).o?.duree;
+    return `<tr data-i="${i}"><td><input type="date" data-c="date" value="${esc(g.date)}" data-kb="date" style="max-width:180px"></td><td>${esc([...new Set(g.items.map(x => x.o.row.periode).filter(Boolean))].join(' / '))}</td>
+      <td class="n"><input data-c="duree" value="${duree === null || duree === undefined ? '' : UI.fmt(duree, 2)}" inputmode="decimal" data-kb="num" style="width:90px;text-align:right" title="${prev ? 'Écart avec la date précédente' : 'Durée initiale (1re ligne)'}"></td>
+      ${fiches.map((f, k) => { const it = g.items.find(x => x.k === k); return `<td>${!it ? '<span class="muted">—</span>' : ligneRemplie(it.o.row) ? '<span class="badge b-ok">relevé</span>' : '<span class="muted">prévu</span>'}</td>`; }).join('')}</tr>`;
   }).join('')}</tbody></table></div>`;
 }
-function brancherPlanningEditable(el, ctx, shown, res, prof) {
+function brancherPlanningCommun(el, fiches, p) {
   const jour = 864e5, iso = ms => new Date(ms).toISOString().slice(0, 10);
+  const { groupes, toutes } = groupesPlanning(fiches, p);
   el.addEventListener('change', async e => {
     const tr = e.target.closest('tr[data-i]'), c = e.target.dataset.c; if (!tr || !c) return;
-    const o = shown[+tr.dataset.i], idx = res.indexOf(o), prev = idx > 0 ? res[idx - 1].row : null;
-    let patch;
+    const g = groupes[+tr.dataset.i], pos = toutes.indexOf(g.date);
+    const prev = pos > 0 ? toutes[pos - 1] : null, suiv = pos < toutes.length - 1 ? toutes[pos + 1] : null;
+    let d = null, dureeInit = null;
     if (c === 'date') {
-      const d = e.target.value; if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return App.render();
-      if (prev && d <= prev.date) { UI.toast(`La date doit être postérieure à la date précédente (${UI.date(prev.date)}).`, 'bad'); return App.render(); }
-      const suiv = res[idx + 1]; if (suiv && d >= suiv.row.date) { UI.toast(`La date doit être antérieure à la date suivante (${UI.date(suiv.row.date)}).`, 'bad'); return App.render(); }
-      patch = { date: d };
+      d = e.target.value; if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return App.render();
     } else {
       const n = Calc.num(e.target.value);
       if (n === null || n <= 0) { UI.toast('Durée en jours, supérieure à 0.', 'bad'); return App.render(); }
-      if (!prev) patch = { duree_init: n };
-      else {
-        const d = iso(Date.parse(prev.date + 'T12:00:00Z') + Math.round(n) * jour);
-        const suiv = res[idx + 1]; if (suiv && d >= suiv.row.date) { UI.toast(`Avec ${Math.round(n)} j, la date (${UI.date(d)}) dépasserait la date suivante (${UI.date(suiv.row.date)}).`, 'bad'); return App.render(); }
-        patch = { date: d };
-        if (Math.round(n) !== n) UI.toast('Durée arrondie au jour entier : ' + Math.round(n) + ' j.');
-      }
+      if (!prev) dureeInit = n;
+      else { d = iso(Date.parse(prev + 'T12:00:00Z') + Math.round(n) * jour); if (Math.round(n) !== n) UI.toast('Durée arrondie au jour entier : ' + Math.round(n) + ' j.'); }
     }
+    if (d !== null) {
+      if (d === g.date) return App.render();
+      if (prev && d <= prev) { UI.toast(`La date doit être postérieure à la date précédente (${UI.date(prev)}).`, 'bad'); return App.render(); }
+      if (suiv && d >= suiv) { UI.toast(`La date (${UI.date(d)}) doit être antérieure à la date suivante (${UI.date(suiv)}).`, 'bad'); return App.render(); }
+    }
+    const items = dureeInit !== null ? g.items.filter(x => x.premier) : g.items;
     let motif = null;
-    if (ligneRemplie(o.row) && patch.date) { motif = await UI.motif('Modifier la date d\'une ligne déjà relevée', `${UI.date(o.row.date)} → ${UI.date(patch.date)} (${o.row.periode || ''})`); if (motif === null) return App.render(); }
-    try { await api.save('suivi', Object.assign({ id: o.row.id }, patch), motif ? { motif } : undefined); UI.toast('Planning modifié.', 'ok'); } catch (err) { UI.toast(UI.errMsg(err), 'bad'); }
+    const remplies = items.filter(x => ligneRemplie(x.o.row));
+    if (d !== null && remplies.length) { motif = await UI.motif('Modifier la date de lignes déjà relevées', `${UI.date(g.date)} → ${UI.date(d)} · ${remplies.map(x => x.f.ctx.type.nom).join(', ')}`); if (motif === null) return App.render(); }
+    try {
+      for (const x of items) await api.save('suivi', Object.assign({ id: x.o.row.id }, d !== null ? { date: d, annee: +d.slice(0, 4) } : { duree_init: dureeInit }), motif && ligneRemplie(x.o.row) ? { motif } : undefined);
+      UI.toast(`Planning modifié (${items.length} surveillance${items.length > 1 ? 's' : ''}).`, 'ok');
+    } catch (err) { UI.toast(UI.errMsg(err), 'bad'); }
     App.render();
   });
 }
 
-/* ---------- suppression de dates par lot (surveillance affichée) ---------- */
-function supprimerDates(ctx, all, p) {
-  const L = all.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
-  if (!L.length) return UI.toast('Aucune date pour cette surveillance.');
-  const an = String(p.annee);
-  const m = UI.modal({ title: `Supprimer des dates · ${ctx.type.nom} · ${ctx.emis.nom || ctx.emis.repere || ''}`, wide: true, body: `
+/* ---------- suppression de dates par lot (toutes les surveillances cochées) ---------- */
+function supprimerDates(fiches, p) {
+  if (!fiches.some(f => f.all.length)) return UI.toast('Aucune date pour cet émissaire.');
+  const an = String(p.annee), emis = fiches[0].ctx.emis;
+  const m = UI.modal({ title: `Supprimer des dates · ${emis.nom || emis.repere || ''}`, wide: true, body: `
     <div class="form"><div class="fld"><label for="sd-du">Du</label><input type="date" id="sd-du" value="${an}-01-01" data-kb="date"></div><div class="fld"><label for="sd-au">Au</label><input type="date" id="sd-au" value="${an}-12-31" data-kb="date"></div>
-      <div class="fld"><label class="chk"><input type="checkbox" id="sd-vides" checked> Seulement les lignes sans relevé (planning)</label></div></div>
+      <div class="fld"><label class="chk"><input type="checkbox" id="sd-vides" checked> Seulement les lignes sans relevé (planning)</label></div>${choixSurv(fiches, 'sd-surv')}</div>
     <div class="bar" style="margin:10px 0 6px"><button class="btn sm" id="sd-tout" type="button">Tout cocher</button><button class="btn sm" id="sd-rien" type="button">Tout décocher</button><span class="sp"></span><span id="sd-n" class="muted"></span></div>
-    <div class="tbl-wrap" style="max-height:46vh"><table class="t"><thead><tr><th></th><th>Date</th><th>Période</th><th>État</th></tr></thead><tbody id="sd-L"></tbody></table></div>`,
+    <div class="tbl-wrap" style="max-height:46vh"><table class="t"><thead><tr><th></th><th>Date</th><th>Période</th><th>Surveillances</th></tr></thead><tbody id="sd-L"></tbody></table></div>`,
     buttons: [{ label: 'Annuler' }, { label: 'Supprimer les dates cochées', cls: 'danger', onClick: async () => {
-      const ids = $$('#sd-L input:checked', m.body).map(x => x.dataset.id); if (!ids.length) { UI.toast('Aucune date cochée.', 'bad'); return false; }
-      const remplies = L.filter(r => ids.includes(r.id) && ligneRemplie(r));
+      const R = lignes().filter(g => $$(`#sd-L input:checked`, m.body).some(x => x.dataset.d === g.date)).flatMap(g => g.rows);
+      if (!R.length) { UI.toast('Aucune date cochée.', 'bad'); return false; }
+      const nd = $$('#sd-L input:checked', m.body).length, remplies = R.filter(ligneRemplie);
       let motif = 'suppression de dates par lot';
-      if (remplies.length) { const mo = await UI.motif('Supprimer des lignes déjà relevées', `${remplies.length} ligne(s) relevée(s) parmi les ${ids.length} à supprimer.`); if (mo === null) return false; motif = mo; }
-      else if (!await UI.confirm(`Supprimer ${ids.length} date(s) du planning de ${esc(ctx.type.nom)} ?`, { ok: 'Supprimer', title: 'Suppression par lot' })) return false;
-      for (const id of ids) await api.remove('suivi', id, { motif });
-      UI.toast(ids.length + ' date(s) supprimée(s).', 'ok'); App.render();
+      if (remplies.length) { const mo = await UI.motif('Supprimer des lignes déjà relevées', `${remplies.length} ligne(s) relevée(s) parmi les ${R.length} à supprimer (${nd} date(s)).`); if (mo === null) return false; motif = mo; }
+      else if (!await UI.confirm(`Supprimer ${nd} date(s) du planning (${R.length} ligne(s), toutes surveillances cochées) ?`, { ok: 'Supprimer', title: 'Suppression par lot' })) return false;
+      for (const r of R) await api.remove('suivi', r.id, { motif });
+      UI.toast(nd + ' date(s) supprimée(s).', 'ok'); App.render();
     } }] });
-  const paint = () => {
+  // lignes filtrées par la plage de dates, l'état et les surveillances cochées, regroupées par date
+  const lignes = () => {
     const du = $('#sd-du', m.body).value || '0000', au = $('#sd-au', m.body).value || '9999', vides = $('#sd-vides', m.body).checked;
-    const R = L.filter(r => r.date >= du && r.date <= au && (!vides || !ligneRemplie(r)));
-    $('#sd-L', m.body).innerHTML = R.map(r => `<tr><td><input type="checkbox" data-id="${esc(r.id)}" checked style="width:22px;height:22px"></td><td>${UI.date(r.date)}</td><td>${esc(r.periode || '')}</td><td>${ligneRemplie(r) ? '<span class="badge b-warn">relevé</span>' : '<span class="muted">prévu</span>'}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Aucune date dans cette sélection.</td></tr>';
+    const G = new Map();
+    survCochees(m.body, 'sd-surv', fiches).forEach(f => f.all.forEach(r => {
+      if (!r.date || r.date < du || r.date > au || (vides && ligneRemplie(r))) return;
+      if (!G.has(r.date)) G.set(r.date, { date: r.date, rows: [], noms: [] });
+      const g = G.get(r.date); g.rows.push(r); g.noms.push(f.ctx.type.nom + (ligneRemplie(r) ? ' (relevé)' : ''));
+    }));
+    return [...G.values()].sort((a, b) => a.date.localeCompare(b.date));
+  };
+  // les dates décochées restent décochées quand la sélection est rafraîchie (fermeture du clavier tactile, etc.)
+  const decoches = new Set();
+  let cle = null;
+  const paint = () => {
+    const L = lignes(), k = L.map(g => g.date + ':' + g.rows.length).join('|');
+    if (k === cle) return compte(); cle = k;
+    $('#sd-L', m.body).innerHTML = L.map(g => `<tr><td><input type="checkbox" data-d="${esc(g.date)}" ${decoches.has(g.date) ? '' : 'checked'} style="width:22px;height:22px"></td><td>${UI.date(g.date)}</td><td>${esc([...new Set(g.rows.map(r => r.periode).filter(Boolean))].join(' / '))}</td><td>${g.rows.some(ligneRemplie) ? '<span class="badge b-warn">relevé</span> ' : ''}${esc(g.noms.join(', '))}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Aucune date dans cette sélection.</td></tr>';
     compte();
   };
   const compte = () => { $('#sd-n', m.body).textContent = $$('#sd-L input:checked', m.body).length + ' date(s) cochée(s)'; };
-  ['#sd-du', '#sd-au', '#sd-vides'].forEach(id => $(id, m.body).addEventListener('change', paint));
-  $('#sd-L', m.body).addEventListener('change', compte);
-  $('#sd-tout', m.body).onclick = () => { $$('#sd-L input', m.body).forEach(x => { x.checked = true; }); compte(); };
-  $('#sd-rien', m.body).onclick = () => { $$('#sd-L input', m.body).forEach(x => { x.checked = false; }); compte(); };
+  // la plage est prise en compte dès la saisie (clavier tactile : « input », sélecteur : « change »)
+  ['#sd-du', '#sd-au', '#sd-vides'].forEach(id => ['input', 'change'].forEach(ev => $(id, m.body).addEventListener(ev, paint)));
+  $('#sd-surv', m.body).addEventListener('change', paint);
+  $('#sd-L', m.body).addEventListener('change', e => { const d = e.target.dataset.d; if (d) { if (e.target.checked) decoches.delete(d); else decoches.add(d); } compte(); });
+  // Tout cocher / décocher : uniquement les dates de la sélection affichée
+  const tous = v => { paint(); $$('#sd-L input', m.body).forEach(x => { x.checked = v; if (v) decoches.delete(x.dataset.d); else decoches.add(x.dataset.d); }); compte(); };
+  $('#sd-tout', m.body).onclick = () => tous(true);
+  $('#sd-rien', m.body).onclick = () => tous(false);
   paint();
 }

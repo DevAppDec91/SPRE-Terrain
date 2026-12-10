@@ -83,6 +83,14 @@ Electron est figé (45.6.0) parce que la mise à jour intégrée ne remplace que
 
 Fiche par installation / local / date avec les appareils utilisés, et tableau de 7 colonnes : repère, mesure, zonage RP, zone attenante, critère de conformité, conformité, observation. Critère choisi d'après le repère : **RG** (irradiation) ZNd < 0,5 · ZS < 2,5 · ZCV < 7,5 · ZCJ < 2000 µSv/h ; **F, M** (contamination) alpha < 0,04 · bêta/gamma < 0,4 Bq/cm². Conformité = mesure strictement inférieure au critère (« <LD » ou « <x » acceptés). Import / export Excel des 7 colonnes, PDF. **Matériel de mesure** (Configuration → Matériel) : désignation, type (irradiation / contamination), n° de série, date de validité, LD gamma, ou LD alpha, LD bêta et radioélément de référence (Co60, Cs137, Am241, Pu239, Sr90).
 
+## Nouveautés 1.14.0 (suivi des émissaires)
+
+- Toutes les surveillances de l'émissaire sur la même page : un cadre compact regroupe leurs paramètres, puis un tableau par surveillance (sélecteur de surveillance supprimé).
+- Cadre du haut à deux onglets : **Sélection** (installation, émissaire, année) et **Paramètres** (＋ Prélèvement, Générer le planning, Modifier le planning, Supprimer des dates, Importer une fiche F7, Planning F12, Paramètres émissaire).
+- Planning commun : générer, modifier (date / durée) ou supprimer des dates s'applique à toutes les surveillances de l'émissaire.
+- Supprimer des dates : la plage du / au filtre la liste dès la saisie ; Tout cocher / décocher ne portent que sur la sélection affichée.
+- Opérateur renseigné automatiquement dans le prélèvement.
+
 ## Nouveautés 1.10.0 / 1.10.1
 
 - **Contrôle d'ambiance** : en-tête mois / année, installation, agents (l'agent reconnu qui débute le contrôle + 2 autres), appareils (seulement ceux dont la date de validité n'est pas dépassée) ; trois boutons **① Nouveau contrôle** (actif quand le dernier contrôle de l'installation est validé : un seul contrôle en cours par installation), **② Enregistrer** (et enregistrement automatique toutes les 10 min et en quittant l'écran), **③ Valider** (clôture : plus de modification, appliqué aussi par le processus principal ; le mode administrateur peut le repasser « en cours » avec motif). Mesures saisies au **pavé numérique** avec l'unité µSv/h, mSv/h (convertie), Bq/cm², < Sd α, < Sd β.

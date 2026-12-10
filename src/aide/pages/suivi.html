@@ -8,31 +8,34 @@
 <h2>Ouvrir une fiche</h2>
 <ol>
 <li>Accueil &gt; <span class="b">Suivi des émissaires</span>.</li>
-<li>Choisir l'installation, puis l'émissaire ou la balise, puis le moyen de surveillance.</li>
+<li>Onglet <span class="b">Sélection</span> : choisir l'installation, puis l'émissaire ou la balise, et l'année.</li>
 </ol>
+<p>Toutes les surveillances de l'émissaire (PIAFF, barboteurs…) s'affichent sur la même page : un cadre compact regroupe leurs paramètres (appareil, compteur, débit théorique, tolérance, biberons, liquide, bilan de l'année), puis un tableau de suivi par surveillance. Les boutons d'action sont dans l'onglet <span class="b">Paramètres</span> du cadre du haut.</p>
 <div class="info">Seuls les moyens de surveillance dont la case <b>« Remplir la fiche de suivi »</b> est cochée apparaissent ici (voir <a href="referentiel.html">Référentiel</a>).</div>
 <h2>Saisir un relevé</h2>
 <ol>
-<li>Toucher la ligne de la date prévue (créée par le planning) ou <span class="b">＋ Prélèvement</span>.</li>
+<li>Toucher la ligne de la date prévue (créée par le planning) dans le tableau de la surveillance, ou <span class="b">＋ Prélèvement</span> (onglet Paramètres, puis choix de la surveillance).</li>
 <li>Saisir la date, le relevé du compteur et, pour un barboteur, les volumes des 4 biberons et la vérification de la séquence 07.</li>
+<li>L'<b>opérateur</b> est renseigné automatiquement avec l'agent identifié par son compte Windows (modifiable).</li>
 <li><span class="b">Enregistrer</span>. La durée, le volume de la période, les volumes attendus min / max, le débit et les conformités sont calculés automatiquement ; une non-conformité est affichée en rouge.</li>
 </ol>
 <h2>Conformité du volume</h2>
 <p>La conformité porte sur le <b>volume de la période</b> : relevé du jour − relevé de la date précédente, comparé au volume attendu sur la durée de la période (écart avec la date précédente). Le relevé lui-même, cumulé, n'est jamais comparé. Si le relevé de la date précédente manque, le volume de la période n'est pas calculable : la conformité n'est pas évaluée et une alerte l'indique.</p>
 <h2>Modifier le planning ligne par ligne</h2>
-<p><span class="b">Modifier le planning</span> transforme le tableau : chaque ligne a sa <b>date de prélèvement</b> et sa <b>durée</b> modifiables. Changer la date recalcule la durée (écart avec la date précédente) et celle de la ligne suivante ; changer la durée déplace la date (date précédente + durée, en jours entiers). Pour la 1<sup>re</sup> ligne, la durée est la durée initiale. Une ligne déjà relevée demande un motif. <span class="b">✓ Fin de la modification du planning</span> revient au tableau habituel.</p>
+<p>Le planning est <b>commun à toutes les surveillances</b> de l'émissaire : une modification s'applique à chaque surveillance prévue à la même date, sans avoir à la refaire pour chacune. <span class="b">Modifier le planning</span> affiche un tableau unique des dates (avec l'état de chaque surveillance) : chaque ligne a sa <b>date de prélèvement</b> et sa <b>durée</b> modifiables. Changer la date recalcule la durée (écart avec la date précédente) et celle de la ligne suivante ; changer la durée déplace la date (date précédente + durée, en jours entiers). Pour la 1<sup>re</sup> ligne, la durée est la durée initiale. Une ligne déjà relevée demande un motif. <span class="b">✓ Fin de la modification du planning</span> revient au tableau habituel.</p>
 <h2>Supprimer des dates par lot</h2>
-<p><span class="b">Supprimer des dates…</span> (surveillance affichée : PIAFF, barboteur…) : choisir la période (du / au), cocher ou décocher les dates ; par défaut seules les lignes sans relevé sont proposées. Supprimer des lignes déjà relevées demande un motif.</p>
+<p><span class="b">Supprimer des dates…</span> : choisir la période (du / au) et les surveillances concernées (toutes par défaut) ; la liste se met à jour dès la saisie des dates. <span class="b">Tout cocher</span> / <span class="b">Tout décocher</span> ne portent que sur les dates de la sélection affichée. Une date supprimée l'est pour toutes les surveillances cochées ; par défaut seules les lignes sans relevé sont proposées. Supprimer des lignes déjà relevées demande un motif.</p>
 <h2>Changement d'appareil</h2>
 <p>Dans la ligne, cocher <b>« Changement d'appareil sur la période »</b>, puis saisir le relevé final de l'ancien appareil et le relevé initial du nouveau. Le volume de la période vaut : (relevé final de l'ancien − relevé précédent) + (relevé du nouveau − relevé initial du nouveau). La conformité est contrôlée sur le total et l'appareil de l'émissaire est mis à jour.</p>
 <h2>Corriger ou supprimer une ligne remplie</h2>
 <p>Une ligne qui contient déjà un relevé peut être corrigée ou supprimée, mais un <b>motif</b> est demandé. L'ancienne et la nouvelle valeur sont conservées dans l'historique (bouton <span class="b">Historique</span>).</p>
 <h2>Autres actions</h2>
 <ul>
-<li><span class="b">Générer le planning</span> : crée les lignes prévues d'une année (4 périodes par mois) ; le planning F12 peut aussi être envoyé depuis le module <a href="planning.html">Planning</a>.</li>
-<li><span class="b">Importer une fiche F7 (Excel)</span> : reprend une fiche existante (feuilles PIAFF et barboteur reconnues).</li>
-<li><span class="b">Paramètres</span> : débit théorique, tolérances, volume attendu des biberons…</li>
-<li><span class="b">Export Excel</span> et <span class="b">PDF</span> : édition de la fiche.</li>
+<li><span class="b">Générer le planning</span> : crée les lignes prévues d'une année (4 périodes par mois) pour toutes les surveillances cochées ; le planning F12 peut aussi être envoyé depuis le module <a href="planning.html">Planning</a>.</li>
+<li><span class="b">Importer une fiche F7 (Excel)</span> : reprend une fiche existante pour la surveillance choisie (feuilles PIAFF et barboteur reconnues).</li>
+<li><span class="b">Paramètres émissaire</span> : débit théorique, tolérances, volume attendu des biberons…</li>
+<li><span class="b">Planning F12</span> : ouvre le module Planning.</li>
+<li><span class="b">Export Excel</span> et <span class="b">PDF</span> (en tête de chaque tableau) : édition de la fiche de la surveillance.</li>
 </ul>
 <p class="voir">Voir aussi : <a href="planning.html">Planning F12</a> · <a href="tracabilite.html">Traçabilité</a> · <a href="referentiel.html">Référentiel</a></p>
 </body></html>
