@@ -106,14 +106,14 @@ function cfgUi(pane, cfg) {
   pane.innerHTML = `<div class="card"><h3>Interface tactile</h3><div class="form">
       <div class="fld"><span class="lbl">&nbsp;</span><label class="chk"><input type="checkbox" id="u-kb" ${cfg.vkbd !== false ? 'checked' : ''}> Clavier virtuel automatique (chiffres, calendrier, lettres)</label></div>
       <div class="fld"><span class="lbl">&nbsp;</span><label class="chk"><input type="checkbox" id="u-fs" ${cfg.fullscreen ? 'checked' : ''}> Plein écran</label></div>
-      <div class="fld"><label>Taille de l'affichage</label><div class="seg" id="u-zoom">${[0.8, 0.9, 1, 1.1, 1.25, 1.4].map(z => `<button data-z="${z}" class="${+cfg.zoom === z ? 'on' : ''}">${Math.round(z * 100)} %</button>`).join('')}</div></div>
+      <div class="fld"><label>Taille de l'affichage</label><div class="seg" id="u-zoom"><button data-z="auto" class="${cfg.zoom === 'auto' || cfg.zoom === undefined ? 'on' : ''}">Automatique</button>${[0.8, 0.9, 1, 1.1, 1.25, 1.4].map(z => `<button data-z="${z}" class="${+cfg.zoom === z ? 'on' : ''}">${Math.round(z * 100)} %</button>`).join('')}</div><span class="small muted">Automatique : l'affichage s'adapte à la taille de l'écran et de la fenêtre (rotation de la tablette comprise).</span></div>
     </div><div class="bar" style="margin-top:14px"><button class="btn" id="u-logo">Logo des PDF (PNG)…</button><span class="sp"></span><button class="btn pri" id="u-save">Enregistrer</button></div></div>
     <div class="card"><h3>Essai du clavier</h3><div class="form"><div class="fld"><label>Texte</label><input type="text"></div><div class="fld"><label>Nombre</label><input type="text" inputmode="decimal" data-kb="num"></div><div class="fld"><label>Date</label><input type="date"></div></div></div>`;
   $$('#u-zoom button', pane).forEach(b => b.onclick = () => $$('#u-zoom button', pane).forEach(x => x.classList.toggle('on', x === b)));
   $('#u-logo', pane).onclick = async () => { if (await api.setLogo()) UI.toast('Logo enregistré.', 'ok'); };
   $('#u-save', pane).onclick = async () => {
     const z = $('#u-zoom .on', pane);
-    App.config = await api.setConfig({ vkbd: $('#u-kb', pane).checked, fullscreen: $('#u-fs', pane).checked, zoom: z ? +z.dataset.z : 1 });
+    App.config = await api.setConfig({ vkbd: $('#u-kb', pane).checked, fullscreen: $('#u-fs', pane).checked, zoom: !z || z.dataset.z === 'auto' ? 'auto' : +z.dataset.z });
     window.VKBD_ENABLED = App.config.vkbd !== false; if (!window.VKBD_ENABLED && window.VKBD) VKBD.hide();
     UI.toast('Préférences enregistrées.', 'ok');
   };

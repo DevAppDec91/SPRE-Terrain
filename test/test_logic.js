@@ -46,7 +46,9 @@ ok(r[1].conf_volume === true, 'conformité sur le volume cumulé ancien + nouvea
 r = Calc.calcSuivi([{ date: '2026-03-02', releve: 1200 }, { date: '2026-03-09', releve: 20 }], piaff);
 ok(r[1].volume < 0 && r[1].alertes.length, 'relevé en baisse sans changement déclaré → alerte');
 r = Calc.calcSuivi([{ date: '2026-03-02', releve: 1200 }, { date: '2026-03-09' }, { date: '2026-03-16', releve: 1200 + 1000 }], piaff);
-near(r[2].duree, 14, 'relevé manquant : durée depuis le dernier relevé'); ok(r[2].conf_volume === true, 'conforme sur 14 j');
+near(r[2].duree, 7, 'durée de la période (depuis la date précédente)'); ok(r[2].volume === null && r[2].conf_volume === null && r[2].alertes.length, 'relevé précédent manquant : volume de la période non calculable, pas de conformité');
+r = Calc.calcSuivi([{ date: '2026-03-02', releve: 1000 }, { date: '2026-03-09', releve: 1500 }, { date: '2026-03-16', releve: 2004 }], piaff);
+ok(r[2].volume === 504 && r[2].conf_volume === true && Calc.calcSuivi([{ date: '2026-03-02', releve: 1000 }, { date: '2026-03-09', releve: 1500 }, { date: '2026-03-16', releve: 1700 }], piaff)[2].conf_volume === false, 'conformité sur le volume de la période (relevé − relevé précédent), non sur le relevé cumulé');
 
 /* ---- Périodes ---- */
 ok(Calc.periodeAuto('2026-01-15', ['2026-01-02', '2026-01-08']) === '01III', 'période 01III');

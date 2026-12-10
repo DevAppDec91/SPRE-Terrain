@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta http-equiv="X-UA-Compatible" content="IE=edge">
-<meta name="keywords" content="suivi;F7;émissaire;balise;prélèvement;PIAFF;barboteur;biberon;volume;conformité;changement d'appareil;relevé">
+<meta name="keywords" content="suivi;F7;planning;suppression par lot;durée;volume période;émissaire;balise;prélèvement;PIAFF;barboteur;biberon;volume;conformité;changement d'appareil;relevé">
 <title>Suivi des émissaires et des balises (F7)</title><link rel="stylesheet" href="aide.css"></head>
 <body>
 <h1>Suivi des émissaires et des balises (F7)</h1>
@@ -17,6 +17,12 @@
 <li>Saisir la date, le relevé du compteur et, pour un barboteur, les volumes des 4 biberons et la vérification de la séquence 07.</li>
 <li><span class="b">Enregistrer</span>. La durée, le volume de la période, les volumes attendus min / max, le débit et les conformités sont calculés automatiquement ; une non-conformité est affichée en rouge.</li>
 </ol>
+<h2>Conformité du volume</h2>
+<p>La conformité porte sur le <b>volume de la période</b> : relevé du jour − relevé de la date précédente, comparé au volume attendu sur la durée de la période (écart avec la date précédente). Le relevé lui-même, cumulé, n'est jamais comparé. Si le relevé de la date précédente manque, le volume de la période n'est pas calculable : la conformité n'est pas évaluée et une alerte l'indique.</p>
+<h2>Modifier le planning ligne par ligne</h2>
+<p><span class="b">Modifier le planning</span> transforme le tableau : chaque ligne a sa <b>date de prélèvement</b> et sa <b>durée</b> modifiables. Changer la date recalcule la durée (écart avec la date précédente) et celle de la ligne suivante ; changer la durée déplace la date (date précédente + durée, en jours entiers). Pour la 1<sup>re</sup> ligne, la durée est la durée initiale. Une ligne déjà relevée demande un motif. <span class="b">✓ Fin de la modification du planning</span> revient au tableau habituel.</p>
+<h2>Supprimer des dates par lot</h2>
+<p><span class="b">Supprimer des dates…</span> (surveillance affichée : PIAFF, barboteur…) : choisir la période (du / au), cocher ou décocher les dates ; par défaut seules les lignes sans relevé sont proposées. Supprimer des lignes déjà relevées demande un motif.</p>
 <h2>Changement d'appareil</h2>
 <p>Dans la ligne, cocher <b>« Changement d'appareil sur la période »</b>, puis saisir le relevé final de l'ancien appareil et le relevé initial du nouveau. Le volume de la période vaut : (relevé final de l'ancien − relevé précédent) + (relevé du nouveau − relevé initial du nouveau). La conformité est contrôlée sur le total et l'appareil de l'émissaire est mis à jour.</p>
 <h2>Corriger ou supprimer une ligne remplie</h2>

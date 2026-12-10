@@ -43,7 +43,7 @@ const DEFAULT_CONFIG = {
   vkbd: true,                    // clavier virtuel
   vkbdLayout: 'azerty',
   fullscreen: true,
-  zoom: 1,
+  zoom: 'auto',   // taille de l'affichage : 'auto' (selon la taille de l'écran) ou facteur fixe
   operateur: '',                 // agent connecté (id)
   majSource: 'github',           // mise à jour : 'github' ou 'dossier'
   majDossier: '',                // dossier (réseau) contenant les zips de mise à jour
@@ -55,6 +55,8 @@ try { Object.assign(CONFIG, JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'))); }
 if (!CONFIG.deviceId) CONFIG.deviceId = 'T-' + uuid().slice(0, 8);
 /* 1.8.0 : le réseau par défaut devient « maxwell-ng ». Les tablettes qui avaient gardé l'ancien défaut « einstein »
    (écrit dans config.json au premier lancement) basculent une seule fois ; un autre réseau choisi n'est pas touché. */
+/* 1.13.0 : taille d'affichage automatique par défaut (les postes restés sur 100 % y passent une fois) */
+if (!CONFIG.zoomMigre) { if (CONFIG.zoom === undefined || +CONFIG.zoom === 1) CONFIG.zoom = 'auto'; CONFIG.zoomMigre = 1; }
 if (!CONFIG.wifiSsidMigre) { if (!CONFIG.wifiSsid || CONFIG.wifiSsid === 'einstein') CONFIG.wifiSsid = SSID_DEFAUT; CONFIG.wifiSsidMigre = 1; }
 function saveConfig() { fs.writeFileSync(CONFIG_FILE, JSON.stringify(CONFIG, null, 2)); }
 saveConfig();
@@ -156,6 +158,16 @@ function startLoops() {
 }
 
 /* ---------- Fenêtre ---------- */
+/* Redimensionnement automatique : l'interface est dessinée pour 1280 × 800 (points) ; le facteur d'agrandissement suit
+   la taille de la fenêtre (écran de la tablette, rotation, fenêtre redimensionnée), borné entre 0,75 et 1,8. */
+function facteurZoom() {
+  const z = CONFIG.zoom;
+  if (z !== 'auto' && z !== undefined && z !== null && +z > 0) return +z;
+  if (!win || win.isDestroyed()) return 1;
+  const [w, h] = win.getContentSize();
+  return Math.round(Math.max(0.75, Math.min(1.8, Math.min(w / 1280, h / 800))) * 100) / 100;
+}
+function appliquerZoom() { if (win && !win.isDestroyed()) win.webContents.setZoomFactor(facteurZoom()); }
 function createWindow() {
   const { width, height } = screen.getPrimaryDisplay().workAreaSize;
   win = new BrowserWindow({
@@ -167,7 +179,8 @@ function createWindow() {
   });
   Menu.setApplicationMenu(null);
   win.once('ready-to-show', () => { win.show(); if (!CONFIG.fullscreen) win.maximize(); });
-  win.webContents.on('did-finish-load', () => win.webContents.setZoomFactor(+CONFIG.zoom || 1));
+  win.webContents.on('did-finish-load', appliquerZoom);
+  let tz = null; win.on('resize', () => { clearTimeout(tz); tz = setTimeout(appliquerZoom, 150); });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://')) e.preventDefault(); });
   win.loadURL('app://ui/index.html');
@@ -297,7 +310,7 @@ h('config:set', async (patch, pin) => {
   if (patch.wifiSsid !== undefined || patch.wifiAuto !== undefined) wifi.configure({ ssid: CONFIG.wifiSsid, auto: CONFIG.wifiAuto });
   if (patch.syncIntervalSec !== undefined) startLoops();
   if (patch.fullscreen !== undefined && win) win.setFullScreen(!!CONFIG.fullscreen);
-  if (patch.zoom !== undefined && win) win.webContents.setZoomFactor(+CONFIG.zoom || 1);
+  if (patch.zoom !== undefined) appliquerZoom();
   return CONFIG;
 });
 h('net:test', async (p) => {

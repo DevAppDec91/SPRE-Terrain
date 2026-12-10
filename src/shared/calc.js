@@ -54,21 +54,22 @@
   function calcSuivi(rows, profil) {
     const p = profil;
     const sorted = rows.slice().sort((a, b) => (dateMs(a.date) || 0) - (dateMs(b.date) || 0));
-    let ref = null;        // dernière ligne comportant un relevé (référence de volume)
-    let prev = null;       // ligne précédente (planning)
+    let prev = null;       // ligne précédente (planning) : début de la période
     const out = [];
     for (const r of sorted) {
       const o = { row: r, alertes: [] };
       const d = dateMs(r.date);
       const releve = num(r.releve);
-      // durée : depuis le dernier relevé pour une ligne relevée, sinon depuis la ligne précédente du planning
-      const base = releve !== null && ref ? ref : prev;
-      o.duree = base && d !== null ? (d - dateMs(base.date)) / DAY : num(r.duree_init);
-      if (ref && prev && ref !== prev && releve !== null)
-        o.alertes.push('Relevé manquant sur la période précédente : volume et durée calculés depuis le ' + ref.date + '.');
+      // durée de la PÉRIODE : depuis la ligne précédente du planning (1re ligne : durée initiale saisie)
+      o.duree = prev && d !== null ? (d - dateMs(prev.date)) / DAY : num(r.duree_init);
+      // volume de la PÉRIODE = relevé − relevé de la ligne précédente ; la conformité porte sur ce volume,
+      // jamais sur un volume cumulé sur plusieurs périodes (relevé précédent manquant : non calculable)
+      const prevReleve = prev ? num(prev.releve) : null;
+      if (prev && prevReleve === null && releve !== null && p.compteur !== 'aucun')
+        o.alertes.push('Relevé manquant à la date précédente (' + prev.date + ') : volume de la période non calculable, conformité non évaluée.');
       o.volume = null;
-      if (p.compteur !== 'aucun' && ref && releve !== null) {
-        const r0 = num(ref.releve);
+      if (p.compteur !== 'aucun' && prev && prevReleve !== null && releve !== null) {
+        const r0 = prevReleve;
         if (r.changement) {
           const af = num(r.ancien_final), ni = num(r.nouveau_initial);
           if (af === null || ni === null) o.alertes.push("Changement d'appareil : relevé final de l'ancien appareil et relevé initial du nouveau requis.");
@@ -124,7 +125,6 @@
       }
       out.push(o);
       prev = r;
-      if (releve !== null) ref = r;
     }
     return out;
   }

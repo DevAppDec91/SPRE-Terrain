@@ -83,6 +83,27 @@ const errors = [];
   await win.click('.modal .btn.pri'); await win.waitForTimeout(800);
   const rows = await win.$$eval('#s-tab tbody tr', r => r.length);
   console.log('lignes de suivi après import :', rows);
+  // planning modifiable ligne par ligne : durée → date recalculée ; puis suppression de dates par lot
+  await win.click('#b-edplan'); await win.waitForSelector('#s-tab input[data-c=duree]');
+  const d3 = await win.$eval('#s-tab tr[data-i="2"] [data-c=date]', e => e.value);
+  await win.fill('#s-tab tr[data-i="3"] [data-c=duree]', '10'); await win.press('#s-tab tr[data-i="3"] [data-c=duree]', 'Enter'); await win.$eval('#s-tab tr[data-i="3"] [data-c=duree]', e => e.dispatchEvent(new Event('change', { bubbles: true })));
+  await win.waitForTimeout(700);
+  const d4 = await win.$eval('#s-tab tr[data-i="3"] [data-c=date]', e => e.value), att = new Date(Date.parse(d3 + 'T12:00:00Z') + 10 * 864e5).toISOString().slice(0, 10);
+  console.log('planning modifié : ligne 4 →', d4, '(attendu', att + ')');
+  if (d4 !== att) throw new Error('durée modifiée : date non recalculée');
+  await shot('06b_planning_modifiable'); await win.click('#b-edplan'); await win.waitForSelector('#s-tab tr.click');
+  await win.click('#b-supp'); await win.waitForSelector('#sd-L input'); await win.click('#sd-rien');
+  await win.$$eval('#sd-L input', I => I.slice(-2).forEach(x => { x.checked = true; x.dispatchEvent(new Event('change', { bubbles: true })); }));
+  await win.click('.modal .btn.danger'); await win.waitForSelector('.modal >> text=Suppression par lot'); await win.click('.modal .btn.pri >> text=Supprimer'); await win.waitForTimeout(800);
+  const restant = await win.$$eval('#s-tab tbody tr', t => t.length); console.log('lignes après suppression par lot :', restant);
+  if (restant !== 46) throw new Error('suppression par lot : ' + restant + ' ligne(s)');
+  // redimensionnement automatique : le facteur d'affichage suit la taille de la fenêtre
+  const z1 = await win.evaluate(() => window.devicePixelRatio);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1920, 1200)); await win.waitForTimeout(700);
+  const z2 = await win.evaluate(() => window.devicePixelRatio);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 800)); await win.waitForTimeout(700);
+  console.log('affichage automatique : facteur', z1, '→', z2, 'en 1920 × 1200');
+  if (!(z2 > z1 * 1.3)) throw new Error('redimensionnement automatique inopérant');
   // saisie du 1er relevé puis du 2e avec changement d'appareil
   await win.click('#s-tab tbody tr:nth-child(1)'); await win.waitForSelector('.modal [data-k=releve]');
   await win.click('.modal [data-k=releve]'); await win.waitForSelector('#vk.vk-on'); await shot('07_clavier_num');

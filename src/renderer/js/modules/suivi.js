@@ -67,11 +67,14 @@ App.route('suivi', {
         <span>Bilan ${p.annee}</span><span>${done} contrôlé(s) · ${nc ? `<span class="badge b-bad">${nc} non conforme(s)</span>` : '<span class="badge b-ok">aucune non-conformité</span>'}</span>
       </div></div>
       ${alerts.length ? `<ul class="alerts">${alerts.slice(0, 12).map(([c, t]) => `<li class="${c}">${t}</li>`).join('')}</ul>` : ''}
-      <div class="bar"><button class="btn pri" id="b-add">＋ Prélèvement</button><button class="btn" id="b-plan">Générer le planning</button><button class="btn" id="b-imp">Importer une fiche F7 (Excel)</button><span class="sp"></span>
+      <div class="bar"><button class="btn pri" id="b-add">＋ Prélèvement</button><button class="btn" id="b-plan">Générer le planning</button><button class="btn ${p.edplan ? 'pri' : ''}" id="b-edplan">${p.edplan ? '✓ Fin de la modification du planning' : 'Modifier le planning'}</button><button class="btn" id="b-supp">Supprimer des dates…</button><button class="btn" id="b-imp">Importer une fiche F7 (Excel)</button><span class="sp"></span>
         <button class="btn" id="b-xl">Export Excel</button><button class="btn" id="b-pdf">PDF</button><button class="btn" id="b-plan12">Planning F12</button><button class="btn" id="b-emis">Paramètres ${ctx.lib.toLowerCase()}</button></div>
       <div id="s-tab"></div>`;
-    $('#s-tab', body).innerHTML = suiviTable(shown, prof);
-    $$('#s-tab tr.click', body).forEach(tr => tr.onclick = () => editPrelevement(ctx, all, shown[+tr.dataset.i].row, p));
+    $('#s-tab', body).innerHTML = p.edplan ? planningEditable(shown, prof, res) : suiviTable(shown, prof);
+    if (p.edplan) brancherPlanningEditable($('#s-tab', body), ctx, shown, res, prof);
+    else $$('#s-tab tr.click', body).forEach(tr => tr.onclick = () => editPrelevement(ctx, all, shown[+tr.dataset.i].row, p));
+    $('#b-edplan', body).onclick = () => { App.setParams({ edplan: p.edplan ? 0 : 1 }); App.render(); };
+    $('#b-supp', body).onclick = () => supprimerDates(ctx, all, p);
     $('#b-add', body).onclick = () => editPrelevement(ctx, all, null, p);
     $('#b-plan', body).onclick = () => genPlanning(ctx, all, p);
     $('#b-imp', body).onclick = () => importF7(ctx, all, p);
@@ -379,3 +382,79 @@ async function pdfSuivi(ctx, shown, p) {
   UI.pdf(html, `F7_${ctx.emis.nom}_${ctx.type.code}_${p.annee}.pdf`.replace(/[\\/:*?"<>|]/g, '_'), { landscape: true });
 }
 if (typeof module !== 'undefined') module.exports = { parseF7Sheet };
+
+/* ---------- planning modifiable ligne par ligne : date de prélèvement et durée ----------
+   La durée d'une ligne est l'écart avec la date précédente : modifier la date recalcule la durée (et celle de la ligne
+   suivante) ; modifier la durée déplace la date (date précédente + durée). 1re ligne : durée initiale saisie. */
+const ligneRemplie = r => Calc.num(r.releve) !== null || Calc.num(r.valeur) !== null || (r.biberons || []).some(b => Calc.num(b) !== null) || !!r.sequence || !!r.conforme_manuel;
+function planningEditable(shown, prof, res) {
+  if (!shown.length) return `<div class="empty">Aucune ligne pour cette année.</div>`;
+  return `<p class="muted small" style="margin:0 0 8px">Modification du planning : changez la date (la durée est recalculée depuis la date précédente) ou la durée (la date est déplacée). Une ligne déjà relevée demande un motif.</p>
+  <div class="tbl-wrap"><table class="t"><thead><tr><th>Date du prélèvement</th><th>Période</th><th class="n">Durée (j)</th><th>Relevé</th><th>Conforme</th></tr></thead><tbody>${shown.map((o, i) => {
+    const premier = res.indexOf(o) === 0;
+    return `<tr data-i="${i}"><td><input type="date" data-c="date" value="${esc(o.row.date || '')}" data-kb="date" style="max-width:180px"></td><td>${esc(o.row.periode || '')}</td>
+      <td class="n"><input data-c="duree" value="${o.duree === null || o.duree === undefined ? '' : UI.fmt(o.duree, 2)}" inputmode="decimal" data-kb="num" style="width:90px;text-align:right" title="${premier ? 'Durée initiale (1re ligne)' : 'Écart avec la date précédente'}"></td>
+      <td>${ligneRemplie(o.row) ? '<span class="badge b-ok">relevé</span>' : '<span class="muted">prévu</span>'}</td><td>${UI.yn(o.conforme)}</td></tr>`;
+  }).join('')}</tbody></table></div>`;
+}
+function brancherPlanningEditable(el, ctx, shown, res, prof) {
+  const jour = 864e5, iso = ms => new Date(ms).toISOString().slice(0, 10);
+  el.addEventListener('change', async e => {
+    const tr = e.target.closest('tr[data-i]'), c = e.target.dataset.c; if (!tr || !c) return;
+    const o = shown[+tr.dataset.i], idx = res.indexOf(o), prev = idx > 0 ? res[idx - 1].row : null;
+    let patch;
+    if (c === 'date') {
+      const d = e.target.value; if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return App.render();
+      if (prev && d <= prev.date) { UI.toast(`La date doit être postérieure à la date précédente (${UI.date(prev.date)}).`, 'bad'); return App.render(); }
+      const suiv = res[idx + 1]; if (suiv && d >= suiv.row.date) { UI.toast(`La date doit être antérieure à la date suivante (${UI.date(suiv.row.date)}).`, 'bad'); return App.render(); }
+      patch = { date: d };
+    } else {
+      const n = Calc.num(e.target.value);
+      if (n === null || n <= 0) { UI.toast('Durée en jours, supérieure à 0.', 'bad'); return App.render(); }
+      if (!prev) patch = { duree_init: n };
+      else {
+        const d = iso(Date.parse(prev.date + 'T12:00:00Z') + Math.round(n) * jour);
+        const suiv = res[idx + 1]; if (suiv && d >= suiv.row.date) { UI.toast(`Avec ${Math.round(n)} j, la date (${UI.date(d)}) dépasserait la date suivante (${UI.date(suiv.row.date)}).`, 'bad'); return App.render(); }
+        patch = { date: d };
+        if (Math.round(n) !== n) UI.toast('Durée arrondie au jour entier : ' + Math.round(n) + ' j.');
+      }
+    }
+    let motif = null;
+    if (ligneRemplie(o.row) && patch.date) { motif = await UI.motif('Modifier la date d\'une ligne déjà relevée', `${UI.date(o.row.date)} → ${UI.date(patch.date)} (${o.row.periode || ''})`); if (motif === null) return App.render(); }
+    try { await api.save('suivi', Object.assign({ id: o.row.id }, patch), motif ? { motif } : undefined); UI.toast('Planning modifié.', 'ok'); } catch (err) { UI.toast(UI.errMsg(err), 'bad'); }
+    App.render();
+  });
+}
+
+/* ---------- suppression de dates par lot (surveillance affichée) ---------- */
+function supprimerDates(ctx, all, p) {
+  const L = all.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  if (!L.length) return UI.toast('Aucune date pour cette surveillance.');
+  const an = String(p.annee);
+  const m = UI.modal({ title: `Supprimer des dates · ${ctx.type.nom} · ${ctx.emis.nom || ctx.emis.repere || ''}`, wide: true, body: `
+    <div class="form"><div class="fld"><label for="sd-du">Du</label><input type="date" id="sd-du" value="${an}-01-01" data-kb="date"></div><div class="fld"><label for="sd-au">Au</label><input type="date" id="sd-au" value="${an}-12-31" data-kb="date"></div>
+      <div class="fld"><label class="chk"><input type="checkbox" id="sd-vides" checked> Seulement les lignes sans relevé (planning)</label></div></div>
+    <div class="bar" style="margin:10px 0 6px"><button class="btn sm" id="sd-tout" type="button">Tout cocher</button><button class="btn sm" id="sd-rien" type="button">Tout décocher</button><span class="sp"></span><span id="sd-n" class="muted"></span></div>
+    <div class="tbl-wrap" style="max-height:46vh"><table class="t"><thead><tr><th></th><th>Date</th><th>Période</th><th>État</th></tr></thead><tbody id="sd-L"></tbody></table></div>`,
+    buttons: [{ label: 'Annuler' }, { label: 'Supprimer les dates cochées', cls: 'danger', onClick: async () => {
+      const ids = $$('#sd-L input:checked', m.body).map(x => x.dataset.id); if (!ids.length) { UI.toast('Aucune date cochée.', 'bad'); return false; }
+      const remplies = L.filter(r => ids.includes(r.id) && ligneRemplie(r));
+      let motif = 'suppression de dates par lot';
+      if (remplies.length) { const mo = await UI.motif('Supprimer des lignes déjà relevées', `${remplies.length} ligne(s) relevée(s) parmi les ${ids.length} à supprimer.`); if (mo === null) return false; motif = mo; }
+      else if (!await UI.confirm(`Supprimer ${ids.length} date(s) du planning de ${esc(ctx.type.nom)} ?`, { ok: 'Supprimer', title: 'Suppression par lot' })) return false;
+      for (const id of ids) await api.remove('suivi', id, { motif });
+      UI.toast(ids.length + ' date(s) supprimée(s).', 'ok'); App.render();
+    } }] });
+  const paint = () => {
+    const du = $('#sd-du', m.body).value || '0000', au = $('#sd-au', m.body).value || '9999', vides = $('#sd-vides', m.body).checked;
+    const R = L.filter(r => r.date >= du && r.date <= au && (!vides || !ligneRemplie(r)));
+    $('#sd-L', m.body).innerHTML = R.map(r => `<tr><td><input type="checkbox" data-id="${esc(r.id)}" checked style="width:22px;height:22px"></td><td>${UI.date(r.date)}</td><td>${esc(r.periode || '')}</td><td>${ligneRemplie(r) ? '<span class="badge b-warn">relevé</span>' : '<span class="muted">prévu</span>'}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Aucune date dans cette sélection.</td></tr>';
+    compte();
+  };
+  const compte = () => { $('#sd-n', m.body).textContent = $$('#sd-L input:checked', m.body).length + ' date(s) cochée(s)'; };
+  ['#sd-du', '#sd-au', '#sd-vides'].forEach(id => $(id, m.body).addEventListener('change', paint));
+  $('#sd-L', m.body).addEventListener('change', compte);
+  $('#sd-tout', m.body).onclick = () => { $$('#sd-L input', m.body).forEach(x => { x.checked = true; }); compte(); };
+  $('#sd-rien', m.body).onclick = () => { $$('#sd-L input', m.body).forEach(x => { x.checked = false; }); compte(); };
+  paint();
+}
