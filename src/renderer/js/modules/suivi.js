@@ -44,10 +44,9 @@ App.route('suivi', {
         <div class="fld"><label>Installation</label><select id="s-inst" data-kb="none"><option value=""></option>${Ref.inst.map(i => `<option value="${i.id}" ${i.id === p.inst ? 'selected' : ''}>${esc(i.nom)}</option>`).join('')}</select></div>
         <div class="fld"><label>Émissaire / balise</label><select id="s-emis" data-kb="none"><option value=""></option>${[['emissaire', 'Émissaires'], ['balise', 'Balises']].map(([k, l]) => { const L = emisL.filter(e => e.kind === k); return L.length ? `<optgroup label="${l}">${L.map(e => `<option value="${e.id}" ${e.id === p.emis ? 'selected' : ''}>${esc(e.nom)}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></div>
         <div class="fld"><label>Année</label><select id="s-an" data-kb="none">${[...years].sort().map(y => `<option ${y === +p.annee ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
-      </div>` : `<div class="bar" style="margin:0;flex-wrap:wrap">
-        <button class="btn pri" id="b-add">＋ Prélèvement</button><button class="btn" id="b-plan">Générer le planning</button>
-        <button class="btn ${p.edplan ? 'pri' : ''}" id="b-edplan">${p.edplan ? '✓ Fin de la modification du planning' : 'Modifier le planning'}</button><button class="btn" id="b-supp">Supprimer des dates…</button>
-        <button class="btn" id="b-imp">Importer une fiche F7 (Excel)</button><button class="btn" id="b-plan12">Planning F12</button><button class="btn" id="b-emis">Paramètres ${emis && emis.kind === 'balise' ? 'balise' : 'émissaire'}</button></div>`}
+      </div>` : `<div class="bar une-ligne" style="margin:0">
+        <button class="btn" id="b-plan">Générer le planning</button><button class="btn ${p.edplan ? 'pri' : ''}" id="b-edplan">${p.edplan ? '✓ Fin de la modification' : 'Modifier le planning'}</button>
+        <button class="btn" id="b-supp">Supprimer des dates…</button><button class="btn" id="b-plan12">Planning F12</button><button class="btn" id="b-emis">Paramètres ${emis && emis.kind === 'balise' ? 'balise' : 'émissaire'}</button></div>`}
       </div><div id="s-body"></div></div>`;
     $$('.tabs [data-o]', v).forEach(b => b.onclick = () => { if (!b.disabled) { App.setParams({ onglet: b.dataset.o }); App.render(); } });
     if (onglet === 'sel') {
@@ -63,11 +62,9 @@ App.route('suivi', {
 
     if (onglet === 'param') {
       const ctx0 = fiches[0].ctx;
-      $('#b-add', v).onclick = async () => { const f = await choisirFiche(fiches, 'Nouveau prélèvement'); if (f) editPrelevement(f.ctx, f.all, null, p); };
       $('#b-plan', v).onclick = () => genPlanning(fiches, p);
       $('#b-edplan', v).onclick = () => { App.setParams({ edplan: p.edplan ? 0 : 1 }); App.render(); };
       $('#b-supp', v).onclick = () => supprimerDates(fiches, p);
-      $('#b-imp', v).onclick = async () => { const f = await choisirFiche(fiches, 'Importer une fiche F7 : surveillance concernée'); if (f) importF7(f.ctx, f.all, p); };
       $('#b-plan12', v).onclick = () => App.go('planning');
       $('#b-emis', v).onclick = () => App.go('installation', { id: ctx0.emis.installation_id, tab: ctx0.table === 'balises' ? 'bal' : 'emis' });
     }
@@ -89,27 +86,18 @@ App.route('suivi', {
       ${alerts.length ? `<ul class="alerts">${alerts.slice(0, 12).map(([c, t]) => `<li class="${c}">${t}</li>`).join('')}</ul>` : ''}
       ${p.edplan ? `<div class="card"><h3 style="margin-top:0">Planning commun à toutes les surveillances</h3><div id="s-plan"></div></div>`
         : fiches.map((f, k) => `<div class="card fiche-surv" data-k="${k}"><div class="bar" style="margin:0 0 8px"><h3 style="margin:0">${esc(f.ctx.type.nom)}</h3><span class="sp"></span>
-            <button class="btn sm" data-xl="${k}">Export Excel</button><button class="btn sm" data-pdf="${k}">PDF</button></div><div class="s-tab">${suiviTable(f.shown, f.ctx.prof)}</div></div>`).join('')}`;
+            <button class="btn sm pri" data-add="${k}">＋ Prélèvement</button><button class="btn sm" data-xl="${k}">Export Excel</button><button class="btn sm" data-pdf="${k}">PDF</button></div><div class="s-tab">${suiviTable(f.shown, f.ctx.prof)}</div></div>`).join('')}`;
     if (p.edplan) { $('#s-plan', body).innerHTML = planningCommun(fiches, p); brancherPlanningCommun($('#s-plan', body), fiches, p); return; }
     $$('.fiche-surv', body).forEach(card => {
       const f = fiches[+card.dataset.k];
       $$('tr.click', card).forEach(tr => tr.onclick = () => editPrelevement(f.ctx, f.all, f.shown[+tr.dataset.i].row, p));
+      $('[data-add]', card).onclick = () => editPrelevement(f.ctx, f.all, null, p);
       $('[data-xl]', card).onclick = () => exportSuivi(f.ctx, f.shown, p);
       $('[data-pdf]', card).onclick = () => pdfSuivi(f.ctx, f.shown, p);
       const t = $('tr.today', card), w = $('.tbl-wrap', card); if (t && w) w.scrollTop = Math.max(0, t.offsetTop - w.clientHeight / 2);
     });
   }
 });
-
-/* choix d'une surveillance de l'émissaire (s'il y en a plusieurs) */
-function choisirFiche(fiches, titre) {
-  if (fiches.length === 1) return Promise.resolve(fiches[0]);
-  return new Promise(res => {
-    let pick = null;
-    const m = UI.modal({ title: titre, onClose: () => res(pick), body: `<div class="tiles">${fiches.map((f, i) => `<button class="tile" style="--tc:var(--c${i % 6 + 1});min-height:90px" data-i="${i}"><div><div class="tt">${esc(f.ctx.type.nom)}</div></div><div class="st">${f.all.length} ligne(s)</div></button>`).join('')}</div>` });
-    $$('.tile', m.body).forEach(t => t.onclick = () => { pick = fiches[+t.dataset.i]; m.close(); });
-  });
-}
 
 function suiviCols(prof) {
   const u = U(prof), f = UI.fmt;
@@ -314,55 +302,6 @@ function parseF7Sheet(rows) {
     });
   }
   return out;
-}
-async function importF7(ctx, all, p) {
-  const x = await lireExcel();
-  if (!x) return;
-  const wantBarb = ctx.prof.nb_biberons > 0;
-  const choose = () => new Promise(res => {
-    if (x.sheets.length === 1) return res(x.sheets[0]);
-    let picked = null;
-    const m = UI.modal({ title: 'Feuille à importer · ' + x.name, onClose: () => res(picked),
-      body: `<p class="muted">Surveillance : <b>${esc(ctx.type.nom)}</b>. Choisis la feuille correspondante.</p><div class="tiles">${x.sheets.map((s, i) => `<button class="tile" style="--tc:var(${/barbot/i.test(s.name) === wantBarb ? '--c1' : '--c6'});min-height:90px" data-i="${i}"><div class="tt" style="font-size:16px">${esc(s.name)}</div></button>`).join('')}</div>` });
-    $$('.tile', m.body).forEach(t => t.onclick = () => { picked = x.sheets[+t.dataset.i]; m.close(); });
-  });
-  const sh = await choose(); if (!sh) return;
-  const res = parseF7Sheet(sh.rows);
-  if (!res || !res.rows.length) return UI.info('Import impossible', `<p>La feuille « ${esc(sh.name)} » ne ressemble pas à une fiche F7 (ligne « Date du prélèvement » introuvable).</p>`);
-  const pr = res.params, withVal = res.rows.filter(r => r.releve !== null).length;
-  const exist = new Map(all.map(r => [r.date, r]));
-  const prm = [];
-  if (pr.debit_th !== undefined) prm.push(`Débit théorique : <b>${UI.fmt(pr.debit_th, 4)} m³/h</b>`);
-  if (pr.tolerance !== undefined) prm.push(`Tolérance : <b>± ${UI.fmt(pr.tolerance * 100, 1)} %</b>`);
-  if (pr.compteur) prm.push(`Compteur : <b>${pr.compteur === 'horaire' ? 'horaire' : 'volumétrique'}</b>`);
-  if (pr.liquide) prm.push(`Liquide : <b>${esc(pr.liquide)}</b>`);
-  if (pr.vol_biberon !== undefined) prm.push(`Biberons : <b>${UI.fmt(pr.vol_biberon)} ml ± ${UI.fmt((pr.tol_biberon || 0) * 100)} %</b>`);
-  UI.modal({ title: 'Import F7 · ' + sh.name, wide: true,
-    body: `<div class="kv"><span>Fichier</span><span>${esc(x.name)}</span><span>Lignes trouvées</span><span>${res.rows.length} (dont ${withVal} avec relevé)</span><span>Déjà présentes (même date)</span><span>${res.rows.filter(r => exist.has(r.date)).length}</span></div>
-      ${prm.length ? `<div class="subcard">Paramètres lus dans la fiche : ${prm.join(' · ')}<label class="chk"><input type="checkbox" id="imp-par" checked> Appliquer ces paramètres à « ${esc(ctx.emis.nom)} » / ${esc(ctx.type.nom)}</label></div>` : ''}
-      <label class="chk"><input type="checkbox" id="imp-upd" checked> Mettre à jour les lignes existantes de même date</label>`,
-    buttons: [{ label: 'Annuler' }, { label: 'Importer', cls: 'pri', onClick: async mm => {
-      const upd = $('#imp-upd', mm.body).checked;
-      const list = [];
-      res.rows.forEach((r, i) => {
-        const old = exist.get(r.date);
-        if (old && !upd) return;
-        const o = { emissaire_id: ctx.emis.id, type_id: ctx.type.id, annee: +r.date.slice(0, 4), date: r.date, periode: r.periode || Calc.periodeAuto(r.date, res.rows.map(z => z.date)),
-          releve: r.releve, operateur: r.operateur, commentaire: r.commentaire, fa: r.fa, sequence: r.sequence, biberons: r.biberons };
-        if (i === 0 && r.duree !== null) o.duree_init = r.duree;
-        if (old) o.id = old.id;
-        list.push(o);
-      });
-      await api.saveMany('suivi', list);
-      const ap = $('#imp-par', mm.body);
-      if (ap && ap.checked) {
-        const e = await api.get(ctx.table, ctx.emis.id);
-        const keys = ['debit_th', 'tolerance', 'compteur', 'liquide', 'vol_biberon', 'tol_biberon'];
-        const sv = (e.surveillances || []).map(s => { if (s.type_id !== ctx.type.id) return s; const n = Object.assign({}, s); keys.forEach(k => { if (pr[k] !== undefined) n[k] = pr[k]; }); return n; });
-        await api.save(ctx.table, { id: e.id, surveillances: sv }); await Ref.load();
-      }
-      UI.toast(list.length + ' ligne(s) importée(s).', 'ok'); App.render();
-    } }] });
 }
 
 /* ---------- export ---------- */

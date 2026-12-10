@@ -180,7 +180,9 @@ function createWindow() {
   Menu.setApplicationMenu(null);
   win.once('ready-to-show', () => { win.show(); if (!CONFIG.fullscreen) win.maximize(); });
   win.webContents.on('did-finish-load', appliquerZoom);
-  let tz = null; win.on('resize', () => { clearTimeout(tz); tz = setTimeout(appliquerZoom, 150); });
+  let tz = null; const rezoom = () => { clearTimeout(tz); tz = setTimeout(appliquerZoom, 150); };
+  ['resize', 'maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen', 'restore'].forEach(ev => win.on(ev, rezoom));
+  win.webContents.on('did-navigate-in-page', appliquerZoom);
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://')) e.preventDefault(); });
   win.loadURL('app://ui/index.html');

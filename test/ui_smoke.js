@@ -6,7 +6,7 @@ const OUT = process.env.SHOTS || '/tmp/shots'; fs.mkdirSync(OUT, { recursive: tr
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'spre-ui-'));
 const NET = path.join(DATA, 'partage'); fs.mkdirSync(NET);
 const FX = n => path.join(__dirname, 'fixtures', n);   // classeurs synthétiques (tools/fixtures_synthetiques.js) ; variables F7/ZON/F12/PSAC pour les vrais fichiers
-const F7 = process.env.F7 || FX('F7_synthetique.xlsx'), ZON = process.env.ZON || FX('Zonage_synthetique.xlsx'), F12 = process.env.F12 || FX('F12_synthetique.xlsx'), PSAC = process.env.PSAC || FX('Voies_synthetique.xlsx');
+const ZON = process.env.ZON || FX('Zonage_synthetique.xlsx'), F12 = process.env.F12 || FX('F12_synthetique.xlsx'), PSAC = process.env.PSAC || FX('Voies_synthetique.xlsx');
 const errors = [];
 (async () => {
   fs.writeFileSync(path.join(DATA, 'config.json'), JSON.stringify({ fullscreen: false, deviceName: 'TEST' }));
@@ -75,14 +75,14 @@ const errors = [];
   if (!/CURIE Marie/.test(await win.textContent('#b-ident'))) throw new Error('opérateur non reconnu par son compte Windows');
   await shot('05_agents');
 
-  // suivi : import F7 puis saisie avec changement d'appareil
-  await win.click('#b-home'); await win.click('[data-go=suivi]'); await win.waitForSelector('#s-emis'); await shot('05b_suivi_choix'); await win.selectOption('#s-emis', { label: 'E1 Cheminée principale' }); await win.waitForSelector('.fiche-surv'); const nbS = await win.$$eval('.fiche-surv h3', b => b.map(x => x.textContent)); if (nbS.length < 2) throw new Error('toutes les surveillances doivent être affichées sur la même page'); await win.click('.tabs [data-o=param]'); await win.waitForSelector('#b-imp'); console.log('surveillances en suivi :', nbS.join(', ')); if (nbS.includes('Barboteur H3')) throw new Error('Barboteur H3 non coché mais présent dans le suivi');
-  await mockOpen(F7); await win.click('#b-imp'); await win.click('.modal .tile[data-i="0"]');
-  await win.click('.modal .tile >> text=PIAFF avec report in situ');
-  await win.waitForSelector('#imp-par'); await shot('06_import_f7');
+  // suivi : planning généré puis saisie avec changement d'appareil
+  await win.click('#b-home'); await win.click('[data-go=suivi]'); await win.waitForSelector('#s-emis'); await shot('05b_suivi_choix'); await win.selectOption('#s-emis', { label: 'E1 Cheminée principale' }); await win.waitForSelector('.fiche-surv'); const nbS = await win.$$eval('.fiche-surv h3', b => b.map(x => x.textContent)); if (nbS.length < 2) throw new Error('toutes les surveillances doivent être affichées sur la même page'); await win.click('.tabs [data-o=param]'); await win.waitForSelector('#b-plan');
+  if (await win.$('#b-imp') || await win.$('#b-add')) throw new Error('boutons Importer F7 / + Prélèvement encore dans l\'onglet Paramètres');
+  if (await win.$eval('.bar.une-ligne', b => b.scrollHeight > b.clientHeight + 4 || getComputedStyle(b).flexWrap !== 'nowrap')) throw new Error('boutons de l\'onglet Paramètres sur plusieurs lignes'); console.log('surveillances en suivi :', nbS.join(', ')); if (nbS.includes('Barboteur H3')) throw new Error('Barboteur H3 non coché mais présent dans le suivi');
+  await win.click('#b-plan'); await win.waitForSelector('#gp-surv'); await win.uncheck('#gp-surv input[data-f="1"]'); await shot('06_generer_planning');
   await win.click('.modal .btn.pri'); await win.waitForTimeout(800);
   const rows = await win.$$eval('.fiche-surv[data-k="0"] tbody tr', r => r.length);
-  console.log('lignes de suivi après import :', rows);
+  console.log('lignes de suivi après génération du planning :', rows);
   // planning modifiable ligne par ligne : durée → date recalculée ; puis suppression de dates par lot
   await win.click('#b-edplan'); await win.waitForSelector('#s-plan input[data-c=duree]');
   const d3 = await win.$eval('#s-plan tr[data-i="2"] [data-c=date]', e => e.value);
@@ -98,9 +98,9 @@ const errors = [];
   console.log('suppression : plage du 01/07 →', nPl, 'date(s) sur', nTot, '· tout cocher →', nCo); if (!(nPl < nTot) || nCo !== nPl) throw new Error('plage de dates / tout cocher sans effet');
   await win.fill('#sd-du', '2026-01-01'); await win.click('#sd-rien');
   await win.$$eval('#sd-L input', I => I.slice(-2).forEach(x => { x.checked = true; x.dispatchEvent(new Event('change', { bubbles: true })); }));
-  await win.click('.modal .btn.danger'); await win.waitForSelector('.modal >> text=Suppression par lot'); await win.click('.modal .btn.pri >> text=Supprimer'); await win.waitForFunction(() => document.querySelectorAll('.fiche-surv[data-k="0"] tbody tr').length === 46, null, { timeout: 8000 }).catch(() => {});
+  await win.click('.modal .btn.danger'); await win.waitForSelector('.modal >> text=Suppression par lot'); await win.click('.modal .btn.pri >> text=Supprimer'); await win.waitForFunction(n => document.querySelectorAll('.fiche-surv[data-k="0"] tbody tr').length === n, rows - 2, { timeout: 8000 }).catch(() => {});
   const restant = await win.$$eval('.fiche-surv[data-k="0"] tbody tr', t => t.length); console.log('lignes après suppression par lot :', restant);
-  if (restant !== 46) throw new Error('suppression par lot : ' + restant + ' ligne(s)');
+  if (restant !== rows - 2) throw new Error('suppression par lot : ' + restant + ' ligne(s)');
   // redimensionnement automatique : le facteur d'affichage suit la taille de la fenêtre
   const z1 = await win.evaluate(() => window.devicePixelRatio);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1920, 1200)); await win.waitForTimeout(700);
@@ -108,6 +108,21 @@ const errors = [];
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 800)); await win.waitForTimeout(700);
   console.log('affichage automatique : facteur', z1, '→', z2, 'en 1920 × 1200');
   if (!(z2 > z1 * 1.3)) throw new Error('redimensionnement automatique inopérant');
+  // tous les onglets s'adaptent à la largeur de l'écran : pas de débordement horizontal de la page
+  const retour = await win.evaluate(() => Object.assign({}, App.cur.params));
+  for (const [w, h] of [[1024, 700], [1920, 1080]]) {
+    await app.evaluate(({ BrowserWindow }, [W, H]) => BrowserWindow.getAllWindows()[0].setSize(W, H), [w, h]); await win.waitForTimeout(500);
+    const deb = [];
+    for (const r of await win.evaluate(() => Object.keys(App.routes))) {
+      await win.evaluate(n => { try { App.go(n); } catch (e) { /* module sans accès */ } }, r); await win.waitForTimeout(350);
+      const o = await win.evaluate(() => { const v = document.querySelector('#view'); return v.scrollWidth - v.clientWidth; });
+      if (o > 2) deb.push(r + ' (+' + o + ' px)');
+    }
+    console.log(`adaptation ${w} × ${h} :`, deb.length ? 'débordement ' + deb.join(', ') : 'aucun débordement');
+    if (deb.length) { await shot('zz_debordement_' + w); throw new Error('onglets non adaptés à ' + w + ' px : ' + deb.join(', ')); }
+  }
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 800)); await win.waitForTimeout(500);
+  await win.evaluate(p => App.go('suivi', p), retour); await win.waitForSelector('.fiche-surv tbody tr');
   // saisie du 1er relevé puis du 2e avec changement d'appareil
   await win.click('.fiche-surv[data-k="0"] tbody tr:nth-child(1)'); await win.waitForSelector('.modal [data-k=releve]');
   const opAuto = await win.$eval('.modal [data-k=operateur]', e => e.value); console.log('opérateur automatique :', opAuto); if (!/CURIE/.test(opAuto)) throw new Error('opérateur non renseigné automatiquement');
@@ -124,13 +139,13 @@ const errors = [];
   await win.click('.modal .btn.pri'); await win.waitForTimeout(600);
   await shot('09_suivi_piaff');
   // date : calendrier
-  await win.click('#b-add'); await win.click('.modal .tile[data-i="0"]'); await win.click('.modal [data-k=date]'); await win.waitForSelector('#vk .vk-cal'); await shot('10_calendrier');
+  await win.click('.fiche-surv[data-k="0"] [data-add]'); await win.click('.modal [data-k=date]'); await win.waitForSelector('#vk .vk-cal'); await shot('10_calendrier');
   await win.click('#vk [data-a=hide]'); await win.click('.modal [data-k=commentaire]'); await win.waitForSelector('#vk.vk-on .vk-row'); await shot('11_clavier_texte');
   await win.click('.modal [data-x]');
   // barboteur
-  await win.click('#b-add'); await win.click('.modal .tile[data-i="1"]'); await win.fill('.modal [data-k=date]', '2026-01-02'); await win.fill('.modal [data-k=releve]', '10');
+  await win.click('.fiche-surv[data-k="1"] [data-add]'); await win.fill('.modal [data-k=date]', '2026-01-02'); await win.fill('.modal [data-k=releve]', '10');
   await win.click('.modal .btn.pri'); await win.waitForTimeout(400);
-  await win.click('#b-add'); await win.click('.modal .tile[data-i="1"]'); await win.fill('.modal [data-k=date]', '2026-01-09'); await win.fill('.modal [data-k=releve]', '13,3');
+  await win.click('.fiche-surv[data-k="1"] [data-add]'); await win.fill('.modal [data-k=date]', '2026-01-09'); await win.fill('.modal [data-k=releve]', '13,3');
   for (let i = 0; i < 4; i++) await win.fill(`.modal [data-k=bib${i}]`, String(140 + i));
   await win.click('.modal [data-k=sequence] [data-v=Oui]'); await win.dispatchEvent('.modal [data-k=releve]', 'change');
   await shot('12_barboteur_saisie');

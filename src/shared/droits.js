@@ -24,8 +24,8 @@
   /* onglets et éléments : [clé, libellé, sélecteurs des éléments dans la page] ; admin : onglet réservé à l'administrateur */
   const ONGLETS = [
     { id: 'suivi', lib: 'Suivi des émissaires et balises (F7)', el: [
-      ['balises', 'Fiches des balises', '#s-emis optgroup[label="Balises"]'], ['import', 'Importer une fiche F7 (Excel)', '#b-imp'],
-      ['planning', 'Générer le planning, planning F12', '#b-plan, #b-plan12'], ['editions', 'Export Excel et PDF', '#b-xl, #b-pdf']] },
+      ['balises', 'Fiches des balises', '#s-emis optgroup[label="Balises"]'],
+      ['planning', 'Générer le planning, planning F12', '#b-plan, #b-plan12'], ['editions', 'Export Excel et PDF', '.fiche-surv [data-xl], .fiche-surv [data-pdf]']] },
     { id: 'planning', lib: 'Planning des prélèvements (F12)', el: [
       ['import', 'Importer le calendrier F12', '#pl-imp'], ['envoi', 'Envoyer vers les fiches de suivi', '#pl-go'], ['editions', 'Export Excel et PDF', '#pl-xl, #pl-pdf']] },
     { id: 'plans', lib: 'Plans', el: [] },

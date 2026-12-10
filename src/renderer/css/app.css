@@ -36,7 +36,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 main#view{flex:1;overflow:auto;padding:18px 18px calc(28px + var(--vkbd-h));-webkit-overflow-scrolling:touch}
 main#view.full{padding:0;overflow:hidden;display:flex;flex-direction:column}
 main#view.full>.view-in{flex:1;display:flex;flex-direction:column;min-height:0}
-.wrap{max-width:1500px;margin:0 auto}
+.wrap{width:100%;max-width:none;margin:0 auto}
 h2.sec{font-size:13px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);margin:22px 4px 10px;font-weight:650}
 h2.sec:first-child{margin-top:4px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;margin-bottom:16px}
@@ -130,8 +130,8 @@ iframe.embed{flex:1;width:100%;border:0;background:#fff}
 
 /* ---- fenêtres modales ---- */
 .modal-bg{position:fixed;inset:0;background:rgba(15,18,24,.45);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:24px 16px calc(16px + var(--vkbd-h))}
-.modal{background:var(--card);border-radius:18px;width:min(980px,100%);max-height:calc(100vh - 40px - var(--vkbd-h));display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.3)}
-.modal.wide{width:min(1300px,100%)}
+.modal{background:var(--card);border-radius:18px;width:min(1100px,96vw,100%);max-height:calc(100vh - 40px - var(--vkbd-h));display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.modal.wide{width:min(1700px,96vw,100%)}
 .modal .mh{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}
 .modal .mh b{flex:1;font-size:18px}
 .modal .mb{padding:18px;overflow:auto;flex:1}
@@ -204,3 +204,25 @@ body.ro [data-ro-masque]{display:none!important}
 .pave-u{flex-wrap:wrap}
 .pave-u button{min-width:86px}
 table.amb .btn.mes{min-height:44px}
+
+/* ---- adaptation à la taille de l'écran (tous les onglets) ---- */
+.tbl-wrap{min-height:180px;max-width:100%}
+img,svg,canvas,iframe{max-width:100%}
+.bar.une-ligne{flex-wrap:nowrap;overflow-x:auto}
+.bar.une-ligne .btn{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:1100px){
+  main#view{padding:12px 10px calc(20px + var(--vkbd-h))}
+  .card{padding:12px 12px}
+  .form{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+  .tiles{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+  table.t{font-size:13.5px}
+  .modal-bg{padding:10px 6px calc(10px + var(--vkbd-h))}
+  .modal .mb{padding:12px}
+}
+@media (max-width:760px){
+  .form{grid-template-columns:1fr}
+  .tiles{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}
+  .kv{grid-template-columns:1fr}
+  .bar.une-ligne{flex-wrap:wrap}
+}
+@media (min-width:2200px){.tiles{grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}}
