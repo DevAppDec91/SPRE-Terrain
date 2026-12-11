@@ -10,7 +10,7 @@ const App = {
     const c = this.cur || { name: 'home', params: {} }, t = (c.params || {}).tab;
     const P = { home: 'accueil', ambiance: 'ambiance', suivi: 'suivi', planning: 'planning', plans: 'plans', requalifs: 'requalif', zonage: 'zonage', strategie: 'strategie', outils: 'outils',
       agents: 'referentiel', installations: 'referentiel', groupes: 'referentiel', types: 'referentiel' };
-    if (c.name === 'config') return { base: 'synchro', wifi: 'wifi', maj: 'maj', histo: 'tracabilite', agents: 'droits', visibilite: 'droits', materiel: 'ambiance', groupes: 'referentiel', types: 'referentiel' }[t] || 'configuration';
+    if (c.name === 'config') return { base: 'synchro', wifi: 'wifi', maj: 'maj', histo: 'tracabilite', agents: 'droits', visibilite: 'droits', materiel: 'ambiance', preleveurs: 'referentiel', groupes: 'referentiel', types: 'referentiel' }[t] || 'configuration';
     return P[c.name] || 'index';
   },
   async aide(page) {

@@ -56,11 +56,13 @@ App.route('requalif', {
     const barbTypes = Ref.types.filter(t => ((t.profil || {}).nb_biberons || 0) > 0).map(t => t.id);
     const emisOpts = Ref.emis.filter(e => (e.surveillances || []).some(s => barbTypes.includes(s.type_id)))
       .map(e => ({ v: e.id, l: `${(Ref.instOf(e.installation_id) || {}).nom || '?'} · ${e.nom}` }));
+    const instEmis = id => (Ref.emisOf(id) || {}).installation_id || null;
     const head = [
       { k: 'pms', l: 'PMS SPRE concernée' }, { k: 'pms_acc', l: 'PMS SPRE accompagnant' }, { k: 'date', l: 'Intervention du', t: 'date' },
       { k: 'emissaire_id', l: 'Émissaire (référentiel)', t: 'select', opts: emisOpts },
       { k: 'appareil', l: "Type d'appareil", t: 'seg', opts: [{ v: 'MARC', l: 'MARC 7000' }, { v: 'HAG', l: 'HAG 7000' }] },
-      { k: 'numero_serie', l: 'N° de série' }, { k: 'voie', l: 'Nom de la voie' }, { k: 'batiment', l: 'Bâtiment' }, { k: 'inb', l: 'INB' }, { k: 'icpe', l: 'ICPE' },
+      Ref.preleveurs(null, barbTypes).length ? { k: 'numero_serie', l: 'N° de série (barboteur)', t: 'select', opts: Ref.optsPreleveurs(Ref.preleveurs(instEmis(r.emissaire_id || d.emissaire_id), barbTypes), r.numero_serie || d.numero_serie) }
+        : { k: 'numero_serie', l: 'N° de série', hint: 'Liste des barboteurs : Configuration → Barboteurs et PIAFF.' }, { k: 'voie', l: 'Nom de la voie' }, { k: 'batiment', l: 'Bâtiment' }, { k: 'inb', l: 'INB' }, { k: 'icpe', l: 'ICPE' },
       { k: 'lieu', l: 'Lieu de prélèvement' }, { k: 'local', l: 'N° local' }, { k: 'emissaire_txt', l: 'Émissaire E :' }
     ];
     const vals = Object.assign({}, d, { appareil: r.appareil || d.appareil, numero_serie: r.numero_serie || d.numero_serie, emissaire_id: r.emissaire_id || d.emissaire_id, date: r.date || d.date });
@@ -85,8 +87,24 @@ App.route('requalif', {
     const pads = {};
     $$('canvas[data-sigc]', v).forEach(c => pads[c.dataset.sigc] = UI.signature(c, (d.sign[c.dataset.sigc] || {}).visa));
     $$('[data-clr]', v).forEach(b => b.onclick = () => pads[b.dataset.clr].clear());
-    UI.bind(v, k => { App.dirty = true; if (k === 'emissaire_id') fillFromEmis(); check(); });
+    majSeries();
+    UI.bind(v, k => { App.dirty = true; if (k === 'emissaire_id') { majSeries(); fillFromEmis(); } if (k === 'numero_serie') typeDeSerie(); check(); });
 
+    // barboteurs proposés : ceux de l'installation de l'émissaire choisi (Configuration → Barboteurs et PIAFF)
+    function majSeries() {
+      const sel = $('select[data-k=numero_serie]', v); if (!sel) return;
+      const e = Ref.emisOf($('[data-k=emissaire_id]', v).value), cur = sel.value, o = Ref.optsPreleveurs(Ref.preleveurs(instEmis(e && e.id), barbTypes), cur);
+      // barboteur actuellement monté sur l'émissaire, même s'il n'est pas dans la liste
+      ((e && e.surveillances) || []).filter(x => barbTypes.includes(x.type_id) && x.appareil && !o.some(y => y.v === x.appareil)).forEach(x => o.unshift({ v: x.appareil, l: x.appareil + ' (monté sur ' + e.nom + ')' }));
+      sel.innerHTML = '<option value=""></option>' + o.map(x => `<option value="${esc(x.v)}" ${x.v === cur ? 'selected' : ''}>${esc(x.l)}</option>`).join('');
+    }
+    // type d'appareil (MARC 7000 / HAG 7000) déduit du barboteur choisi
+    function typeDeSerie() {
+      const ns = $('[data-k=numero_serie]', v).value, a = Ref.prelev.find(x => x.numero_serie === ns && barbTypes.includes(x.type_id)); if (!a) return;
+      const t = Ref.typeOf(a.type_id) || {}, txt = (a.modele || '') + ' ' + (t.code || '') + ' ' + (t.nom || '');
+      const ap = /hag|c14/i.test(txt) ? 'HAG' : /marc|h3/i.test(txt) ? 'MARC' : '', seg = $('[data-k=appareil]', v);
+      if (ap && seg) { seg.dataset.v = ap; $$('button', seg).forEach(b => b.classList.toggle('on', b.dataset.v === ap)); }
+    }
     function fillFromEmis() {
       const id = $('[data-k=emissaire_id]', v).value, e = Ref.emisOf(id); if (!e) return;
       const inst = Ref.instOf(e.installation_id) || {};

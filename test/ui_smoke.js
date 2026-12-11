@@ -75,6 +75,20 @@ const errors = [];
   if (!/CURIE Marie/.test(await win.textContent('#b-ident'))) throw new Error('opérateur non reconnu par son compte Windows');
   await shot('05_agents');
 
+  // barboteurs et PIAFF de l'installation (liste déroulante des appareils)
+  await cfgTab('preleveurs'); await win.waitForSelector('#p-new');
+  for (const [ty, mo, ns] of [['PIAFF', 'PIAFF', 'PIAFF-0057'], ['PIAFF', 'PIAFF', 'PIAFF-0058'], ['Barboteur C14', 'HAG 7000', 'HAG-7000-200']]) {
+    await win.click('#p-new'); await win.selectOption('.modal [data-k=installation_id]', { label: 'OSIRIS' }); await win.selectOption('.modal [data-k=type_id]', { label: ty });
+    await win.fill('.modal [data-k=modele]', mo); await win.fill('.modal [data-k=numero_serie]', ns); await win.click('.modal .btn.pri'); await win.waitForTimeout(400);
+  }
+  const nbP = await win.$$eval('#p-lst tbody tr', T => T.length); console.log('barboteurs et PIAFF :', nbP); if (nbP !== 3) throw new Error('liste des barboteurs / PIAFF incomplète');
+  await shot('05c_barboteurs_piaff');
+  await win.evaluate(() => { const i = Ref.inst.find(x => x.nom === 'OSIRIS'); App.go('installation', { id: i.id, tab: 'emis' }); }); await win.waitForSelector('#view tr.click');
+  await win.click('#view tr.click >> text=E1'); await win.waitForSelector('.modal [data-surv]');
+  const optsA = await win.$$eval('.modal select[data-k=appareil] option', O => O.map(o => o.value).filter(Boolean)); console.log('appareils proposés (émissaire) :', optsA.join(', '));
+  if (!optsA.includes('PIAFF-0058') || !optsA.includes('HAG-7000-200')) throw new Error('liste déroulante des appareils absente de l\'émissaire');
+  await shot('05d_emissaire_appareils'); await win.click('.modal .btn >> text=Annuler');
+
   // suivi : planning généré puis saisie avec changement d'appareil
   await win.click('#b-home'); await win.click('[data-go=suivi]'); await win.waitForSelector('#s-emis'); await shot('05b_suivi_choix'); await win.selectOption('#s-emis', { label: 'E1 Cheminée principale' }); await win.waitForSelector('.fiche-surv'); const nbS = await win.$$eval('.fiche-surv h3', b => b.map(x => x.textContent)); if (nbS.length < 2) throw new Error('toutes les surveillances doivent être affichées sur la même page'); await win.click('.tabs [data-o=param]'); await win.waitForSelector('#b-plan');
   if (await win.$('#b-imp') || await win.$('#b-add')) throw new Error('boutons Importer F7 / + Prélèvement encore dans l\'onglet Paramètres');
@@ -132,7 +146,7 @@ const errors = [];
   await win.click('.modal .btn.pri'); await win.waitForTimeout(500);
   await win.click('.fiche-surv[data-k="0"] tbody tr:nth-child(2)'); await win.waitForSelector('.modal [data-k=changement]');
   await win.check('.modal [data-k=changement]');
-  await win.fill('.modal [data-k=ancien_final]', '1250'); await win.fill('.modal [data-k=nouvel_appareil]', 'PIAFF-0057');
+  const anc = await win.$eval('.modal [data-k=ancien_appareil]', e => e.value); if (anc !== 'PIAFF-0042') throw new Error('ancien appareil non prérempli : ' + anc); await win.fill('.modal [data-k=ancien_final]', '1250'); await win.selectOption('.modal [data-k=nouvel_appareil]', 'PIAFF-0057');
   await win.fill('.modal [data-k=nouveau_initial]', '0'); await win.fill('.modal [data-k=releve]', '210');
   await win.dispatchEvent('.modal [data-k=releve]', 'change');
   await shot('08_changement_appareil');
@@ -157,6 +171,9 @@ const errors = [];
   // requalification F11
   await win.click('#b-home'); await win.click('[data-go=requalifs]'); await win.click('#b-new'); await win.waitForSelector('[data-k=emissaire_id]');
   await win.selectOption('[data-k=emissaire_id]', { index: 1 }); await win.waitForTimeout(300);
+  const optsR = await win.$$eval('select[data-k=numero_serie] option', O => O.map(o => o.value).filter(Boolean)); console.log('barboteurs proposés (requalification) :', optsR.join(', '));
+  if (optsR.includes('HAG-7000-200')) { await win.selectOption('[data-k=numero_serie]', 'HAG-7000-200'); await win.waitForTimeout(200); if (await win.$eval('[data-k=appareil]', e => e.dataset.v) !== 'HAG') throw new Error('type d\'appareil non déduit du barboteur choisi'); }
+  else throw new Error('liste des barboteurs absente de la requalification');
   for (const b of await win.$$('.f11 tbody .seg button[data-v=Oui]')) await b.click();
   await win.click('[data-k=etat_final] [data-v=Oui]');
   const c = await win.$('canvas[data-sigc=operateur]'); const bb = await c.boundingBox();

@@ -148,13 +148,16 @@ function editPrelevement(ctx, all, row, p) {
   } else {
     F.push({ k: 'releve', l: `Relevé du compteur (${u})`, t: 'num', hint: 'Lecture cumulée du compteur' + (row.changement ? ' du nouvel appareil' : '') });
     if (!hasPrev) F.push({ k: 'duree_init', l: 'Durée de la période (j)', t: 'num', hint: 'Première ligne : pas de relevé précédent' });
+    // remplaçant choisi dans la liste des PIAFF / barboteurs de l'installation (même surveillance)
+    const LN = Ref.preleveurs(ctx.emis.installation_id, ctx.type.id);
     F.push({ k: 'changement', l: "Changement d'appareil sur la période", t: 'check' });
     F.push({ k: 'html_chg', t: 'html', wide: true, html: `<div id="chg" class="subcard" style="display:none"><b>Changement d'appareil</b><span class="muted small"> — volume de la période = (relevé final de l'ancien − relevé précédent) + (relevé du nouveau − relevé initial du nouveau)</span>
       <div style="margin-top:8px">${UI.form([
         { k: 'ancien_appareil', l: 'Ancien appareil (n°)' }, { k: 'ancien_final', l: `Relevé final de l'ancien (${u})`, t: 'num' },
-        { k: 'nouvel_appareil', l: 'Nouvel appareil (n°)' }, { k: 'nouveau_initial', l: `Relevé initial du nouveau (${u})`, t: 'num' },
+        LN.length ? { k: 'nouvel_appareil', l: 'Nouvel appareil (remplacement)', t: 'select', opts: Ref.optsPreleveurs(LN, row.nouvel_appareil, ctx.surv.appareil) }
+          : { k: 'nouvel_appareil', l: 'Nouvel appareil (n°)', hint: 'Liste vide : Configuration → Barboteurs et PIAFF.' }, { k: 'nouveau_initial', l: `Relevé initial du nouveau (${u})`, t: 'num' },
         { k: 'maj_appareil', l: "Enregistrer le nouvel appareil sur l'émissaire / la balise", t: 'check' }],
-        Object.assign({ ancien_appareil: ctx.surv.appareil, maj_appareil: true }, row))}</div></div>` });
+        Object.assign({ maj_appareil: true }, row, { ancien_appareil: row.ancien_appareil || ctx.surv.appareil || '' }))}</div></div>` });
     for (let i = 0; i < prof.nb_biberons; i++) F.push({ k: 'bib' + i, l: `Volume biberon ${i + 1} (ml)`, t: 'num' });
     if (prof.sequence) F.push({ k: 'sequence', l: 'Vérification séquence 07', t: 'yn' });
   }

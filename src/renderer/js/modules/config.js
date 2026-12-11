@@ -4,7 +4,7 @@ App.route('config', {
   title: 'Configuration', live: false,
   async render(v, p) {
     // onglet réservé à l'administrateur (profil Administrateur ou mode administrateur)
-    const tabs = [['inst', 'Installations & émissaires'], ['agents', 'Agents et droits'], ['visibilite', 'Visibilité'], ['groupes', "Groupes d'installations"], ['materiel', 'Matériel de mesure'],
+    const tabs = [['inst', 'Installations & émissaires'], ['agents', 'Agents et droits'], ['visibilite', 'Visibilité'], ['groupes', "Groupes d'installations"], ['materiel', 'Matériel de mesure'], ['preleveurs', 'Barboteurs et PIAFF'],
       ['types', 'Types de surveillance'], ['base', 'Base de données'], ['wifi', 'WiFi'], ['ui', 'Interface'], ['maj', 'Mise à jour'], ['histo', 'Historique'], ['poste', 'Poste & journal']];
     const tab = tabs.some(([k]) => k === p.tab) ? p.tab : tabs[0][0];
     if (tab !== p.tab) App.setParams({ tab });
@@ -22,7 +22,7 @@ App.route('config', {
       return App.routes.installations.render($('#cfg-sub', pane), {});
     }
     if (tab === 'types' || tab === 'groupes') { pane.innerHTML = '<div id="cfg-sub"></div>'; return App.routes[tab].render($('#cfg-sub', pane), {}); }
-    ({ base: cfgBase, wifi: cfgWifi, ui: cfgUi, maj: cfgMaj, histo: cfgHisto, poste: cfgPoste, materiel: cfgMateriel, agents: cfgAgents, visibilite: cfgVisibilite })[tab](pane, cfg);
+    ({ base: cfgBase, wifi: cfgWifi, ui: cfgUi, maj: cfgMaj, histo: cfgHisto, poste: cfgPoste, materiel: cfgMateriel, preleveurs: cfgPreleveurs, agents: cfgAgents, visibilite: cfgVisibilite })[tab](pane, cfg);
   },
   onStatus() { const f = App._cfgPaint; if (f) f(); }
 });
@@ -330,6 +330,86 @@ async function importerMateriel(L) {
   if (!ops.length) return UI.info('Import', `<p>Aucun appareil à importer.</p>${err.length ? `<ul class="alerts">${err.map(e => `<li class="bad">${esc(e)}</li>`).join('')}</ul>` : ''}`);
   UI.modal({ title: 'Import du matériel de mesure · ' + x.name, body: `<p>${crees} création(s), ${maj} mise(s) à jour (appareils reconnus par leur numéro de série).</p>${err.length ? `<ul class="alerts">${err.slice(0, 40).map(e => `<li class="bad">${esc(e)}</li>`).join('')}</ul>` : ''}`,
     buttons: [{ label: 'Annuler' }, { label: 'Importer', cls: 'pri', onClick: async () => { try { await api.saveMany('materiels', ops); UI.toast('Matériel importé.', 'ok'); App.render(); } catch (e) { UI.toast(UI.errMsg(e), 'bad'); return false; } } }] });
+}
+
+/* ---------- Barboteurs et PIAFF : appareils de prélèvement de chaque installation (n° de série) ----------
+   Liste proposée dans les émissaires / balises (appareil d'une surveillance), au changement d'appareil
+   dans le suivi et dans la requalification des barboteurs. */
+const PRL_COLS = [['inst', 'Installation', 24], ['type', 'Surveillance (PIAFF, Barboteur C14…)', 24], ['modele', 'Modèle (ex. MARC 7000)', 18], ['numero_serie', 'Numéro de série', 18],
+  ['etat', 'État (En service / En stock / En réparation / Réformé)', 18], ['commentaire', 'Commentaire', 30]];
+const etatLib = v => (Ref.ETATS_PRELEV.find(e => e.v === v) || Ref.ETATS_PRELEV[0]).l;
+async function cfgPreleveurs(pane) {
+  await Ref.load();
+  const L = Ref.prelev.slice().sort((a, b) => String((Ref.instOf(a.installation_id) || {}).nom || '').localeCompare(String((Ref.instOf(b.installation_id) || {}).nom || ''), 'fr')
+    || String((Ref.typeOf(a.type_id) || {}).nom || '').localeCompare(String((Ref.typeOf(b.type_id) || {}).nom || ''), 'fr') || String(a.numero_serie).localeCompare(String(b.numero_serie), 'fr', { numeric: true }));
+  pane.innerHTML = `<p class="muted" style="margin-top:0">PIAFF et barboteurs de chaque installation, avec leur numéro de série. Cette liste est proposée en liste déroulante pour l'appareil d'une surveillance (émissaires, balises), pour le remplacement lors d'un changement d'appareil (suivi des émissaires) et pour la requalification des barboteurs. Un appareil réformé n'est plus proposé.</p>
+    <div class="bar"><select id="p-inst" data-kb="none" style="max-width:280px"><option value="">Toutes les installations</option>${Ref.inst.map(i => `<option value="${i.id}">${esc(i.nom)}</option>`).join('')}</select>
+      <input type="text" id="p-q" placeholder="Rechercher…" style="max-width:280px"><span class="sp"></span><button class="btn" id="p-exp" data-ro-ok="1">Exporter (Excel)</button><button class="btn" id="p-imp">Importer (Excel)</button><button class="btn pri" id="p-new">＋ Ajouter un appareil</button></div><div id="p-lst"></div>`;
+  const paint = () => {
+    const q = UI.norm($('#p-q', pane).value), fi = $('#p-inst', pane).value;
+    const R = L.filter(a => (!fi || a.installation_id === fi) && (!q || UI.norm([a.numero_serie, a.modele, (Ref.typeOf(a.type_id) || {}).nom, a.commentaire].join(' ')).includes(q)));
+    $('#p-lst', pane).innerHTML = UI.table([
+      { l: 'Installation', f: a => esc((Ref.instOf(a.installation_id) || {}).nom || '—') }, { l: 'Surveillance', f: a => esc((Ref.typeOf(a.type_id) || {}).nom || '—') },
+      { l: 'Modèle', k: 'modele' }, { l: 'N° de série', f: a => `<b>${esc(a.numero_serie || '')}</b>` },
+      { l: 'État', f: a => a.etat === 'reforme' ? `<span class="badge b-bad">${etatLib(a.etat)}</span>` : a.etat === 'reparation' ? `<span class="badge b-warn">${etatLib(a.etat)}</span>` : etatLib(a.etat) },
+      { l: 'Monté sur', f: a => { const af = Ref.affectation(a.numero_serie); return af ? esc(af.cible.nom + ' · ' + ((Ref.typeOf(af.surv.type_id) || {}).nom || '')) : '<span class="muted">—</span>'; } },
+      { l: 'Commentaire', k: 'commentaire' }
+    ], R, { click: true, empty: L.length ? 'Aucun résultat.' : 'Aucun appareil : « ＋ Ajouter un appareil » ou « Importer (Excel) ».' });
+    $$('#p-lst tr.click', pane).forEach(tr => tr.onclick = () => editPreleveur(R[+tr.dataset.i], L));
+  };
+  $('#p-q', pane).oninput = paint; $('#p-inst', pane).onchange = paint;
+  $('#p-new', pane).onclick = () => editPreleveur(null, L, $('#p-inst', pane).value);
+  $('#p-exp', pane).onclick = () => api.writeExcel('Barboteurs_PIAFF_' + UI.today() + '.xlsx', [{ name: 'Barboteurs et PIAFF', cols: PRL_COLS.map(c => c[2]), rows: [PRL_COLS.map(c => c[1]),
+    ...L.map(a => [(Ref.instOf(a.installation_id) || {}).nom || '', (Ref.typeOf(a.type_id) || {}).nom || '', a.modele || '', a.numero_serie || '', etatLib(a.etat), a.commentaire || ''])] }]);
+  $('#p-imp', pane).onclick = () => importerPreleveurs(L);
+  paint();
+}
+function editPreleveur(row, L, instId) {
+  const isNew = !row; row = row ? Object.assign({}, row) : { installation_id: instId || (Ref.inst.length === 1 ? Ref.inst[0].id : ''), etat: 'service' };
+  const F = [
+    { k: 'installation_id', l: 'Installation', t: 'select', opts: Ref.inst.map(i => ({ v: i.id, l: i.nom })), req: true },
+    { k: 'type_id', l: 'Surveillance (PIAFF, Barboteur C14…)', t: 'select', opts: Ref.types.map(t => ({ v: t.id, l: t.nom })), req: true },
+    { k: 'modele', l: 'Modèle', ph: 'ex. MARC 7000, HAG 7000' }, { k: 'numero_serie', l: 'Numéro de série', req: true },
+    { k: 'etat', l: 'État', t: 'seg', opts: Ref.ETATS_PRELEV }, { k: 'commentaire', l: 'Commentaire', t: 'textarea', rows: 2, wide: true }
+  ];
+  UI.modal({ title: isNew ? 'Nouvel appareil de prélèvement' : 'Appareil · ' + (row.numero_serie || ''), wide: true, body: UI.form(F, row),
+    buttons: [...(isNew ? [] : [{ label: 'Historique', onClick: () => { UI.historique('preleveurs', row.id, row.numero_serie || ''); return false; } },
+      { label: 'Retirer', cls: 'danger', onClick: async () => {
+        const motif = await UI.motif("Retirer l'appareil de la liste", `n° ${row.numero_serie || ''}. Les fiches existantes gardent le numéro de série.`); if (motif === null) return false;
+        await api.remove('preleveurs', row.id, { motif }); await Ref.load(); UI.toast('Appareil retiré.'); App.render(); } }]),
+      '|', { label: 'Annuler' }, { label: 'Enregistrer', cls: 'pri', onClick: async mm => {
+        const val = UI.read(mm.body, F);
+        const err = F.find(f => f.req && !val[f.k]); if (err) { UI.toast('Champ obligatoire : ' + err.l, 'bad'); return false; }
+        val.numero_serie = String(val.numero_serie).trim(); val.etat = val.etat || 'service';
+        if (L.some(a => a.id !== row.id && UI.norm(a.numero_serie) === UI.norm(val.numero_serie) && a.type_id === val.type_id)) { UI.toast('Ce numéro de série existe déjà pour cette surveillance.', 'bad'); return false; }
+        await api.save('preleveurs', Object.assign(isNew ? {} : { id: row.id }, val)); await Ref.load(); UI.toast('Enregistré.', 'ok'); App.render();
+      } }] });
+}
+async function importerPreleveurs(L) {
+  const x = await lireExcel(); if (!x) return;
+  const sh = x.sheets.find(s => (s.rows || []).some(r => (r || []).some(c => /s[eé]rie/i.test(String(c ?? ''))))) || x.sheets[0];
+  const R = sh.rows || [], h = R.findIndex(r => (r || []).some(c => /s[eé]rie/i.test(String(c ?? ''))));
+  if (h < 0) return UI.info('Import impossible', '<p>Colonne « Numéro de série » introuvable. Utilisez le fichier produit par « Exporter (Excel) ».</p>');
+  const H = R[h].map(c => UI.norm(c)), col = re => H.findIndex(v => re.test(v));
+  const C = { inst: col(/installation/), type: col(/surveillance|type/), modele: col(/modele/), numero_serie: col(/serie/), etat: col(/etat/), commentaire: col(/comment/) };
+  const parNom = (L2, v) => L2.find(o => UI.norm(o.nom) === UI.norm(v) || (o.code && UI.norm(o.code) === UI.norm(v)));
+  const ops = [], err = []; let crees = 0, maj = 0;
+  R.slice(h + 1).forEach((r, k) => {
+    const g = c => C[c] >= 0 ? String((r || [])[C[c]] ?? '').trim() : '', lig = h + k + 2;
+    const ns = g('numero_serie'); if (!ns) return;
+    const inst = parNom(Ref.inst, g('inst')), type = parNom(Ref.types, g('type'));
+    if (!inst) { err.push(`ligne ${lig} : installation « ${g('inst')} » inconnue`); return; }
+    if (!type) { err.push(`ligne ${lig} : surveillance « ${g('type')} » inconnue (${Ref.types.map(t => t.nom).join(', ')})`); return; }
+    const e = UI.norm(g('etat')), etat = /reform/.test(e) ? 'reforme' : /repar/.test(e) ? 'reparation' : /stock/.test(e) ? 'stock' : 'service';
+    const ex = L.find(a => UI.norm(a.numero_serie) === UI.norm(ns) && a.type_id === type.id) || ops.find(a => UI.norm(a.numero_serie) === UI.norm(ns) && a.type_id === type.id);
+    const o = Object.assign(ex && !ops.includes(ex) ? { id: ex.id } : {}, { installation_id: inst.id, type_id: type.id, numero_serie: ns, etat });
+    if (g('modele')) o.modele = g('modele'); else if (ex) o.modele = ex.modele || '';
+    if (g('commentaire')) o.commentaire = g('commentaire');
+    if (ops.includes(ex)) return; ex ? maj++ : crees++; ops.push(o);
+  });
+  if (!ops.length) return UI.info('Import', `<p>Aucun appareil à importer.</p>${err.length ? `<ul class="alerts">${err.map(e => `<li class="bad">${esc(e)}</li>`).join('')}</ul>` : ''}`);
+  UI.modal({ title: 'Import des barboteurs et PIAFF · ' + x.name, body: `<p>${crees} création(s), ${maj} mise(s) à jour (appareils reconnus par leur numéro de série et leur surveillance).</p>${err.length ? `<ul class="alerts">${err.slice(0, 40).map(e => `<li class="bad">${esc(e)}</li>`).join('')}</ul>` : ''}`,
+    buttons: [{ label: 'Annuler' }, { label: 'Importer', cls: 'pri', onClick: async () => { try { await api.saveMany('preleveurs', ops); await Ref.load(); UI.toast('Liste importée.', 'ok'); App.render(); } catch (e) { UI.toast(UI.errMsg(e), 'bad'); return false; } } }] });
 }
 
 /* ---------- Agents et droits : liste des agents avec leur profil (Saisie / Lecture seule / Administrateur) ---------- */

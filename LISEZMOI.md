@@ -83,6 +83,13 @@ Electron est figé (45.6.0) parce que la mise à jour intégrée ne remplace que
 
 Fiche par installation / local / date avec les appareils utilisés, et tableau de 7 colonnes : repère, mesure, zonage RP, zone attenante, critère de conformité, conformité, observation. Critère choisi d'après le repère : **RG** (irradiation) ZNd < 0,5 · ZS < 2,5 · ZCV < 7,5 · ZCJ < 2000 µSv/h ; **F, M** (contamination) alpha < 0,04 · bêta/gamma < 0,4 Bq/cm². Conformité = mesure strictement inférieure au critère (« <LD » ou « <x » acceptés). Import / export Excel des 7 colonnes, PDF. **Matériel de mesure** (Configuration → Matériel) : désignation, type (irradiation / contamination), n° de série, date de validité, LD gamma, ou LD alpha, LD bêta et radioélément de référence (Co60, Cs137, Am241, Pu239, Sr90).
 
+## Nouveautés 1.16.0 (barboteurs et PIAFF)
+
+- Configuration → **Barboteurs et PIAFF** : liste des appareils de prélèvement de chaque installation (surveillance, modèle, numéro de série, état, émissaire où il est monté), création / mise à jour une par une ou par import / export Excel.
+- Émissaires et balises : l'appareil de chaque surveillance se choisit dans une liste déroulante des appareils de l'installation.
+- Suivi des émissaires, changement d'appareil : ancien appareil prérempli, remplaçant choisi dans la liste.
+- Requalification des barboteurs : numéro de série choisi dans la liste des barboteurs de l'installation, type MARC 7000 / HAG 7000 déduit.
+
 ## Nouveautés 1.15.0
 
 - Tous les onglets s'adaptent à la taille de l'écran : pages en pleine largeur, fenêtres plus larges sur grand écran, formulaires et tuiles réorganisés sur petit écran, facteur d'affichage recalculé aussi en plein écran / agrandissement.

@@ -84,7 +84,7 @@
   const TABLES = {
     suivi: ['suivi', 'planning'], requalifs: ['requalifs'], ambiance: ['ambiance'], ambiance_points: ['ambiance'], zonage: ['zonage'],
     installations: ['installations'], emissaires: ['installations'], balises: ['installations'],
-    agents: ['config'], groupes: ['config'], types_surveillance: ['config'], materiels: ['config']
+    agents: ['config'], groupes: ['config'], types_surveillance: ['config'], materiels: ['config'], preleveurs: ['config']
   };
   const IMPORTS = { planning_f12: ['planning'], ambiance: ['ambiance'], reflexe: ['reflexe'] };
   function ongletsParam(cle) {

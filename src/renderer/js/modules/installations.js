@@ -109,11 +109,14 @@ async function emisPane(pane, inst) {
   $('#b-new', pane).onclick = () => editEmissaire(inst, null);
 }
 
-function survBlock(s, t) {
+function survBlock(s, t, instId) {
   const p = (t && t.profil) || {};
+  // appareil : liste des PIAFF / barboteurs de l'installation (Configuration → Barboteurs et PIAFF)
+  const LA = Ref.preleveurs(instId, t.id);
   const f = [
     { k: 'suivi', l: 'Remplir la fiche de suivi (fiche F7 et planning F12)', t: 'check', wide: true },
-    { k: 'appareil', l: 'Appareil / n° de série', ph: p.appareil || '' },
+    LA.length ? { k: 'appareil', l: 'Appareil (n° de série)', t: 'select', opts: Ref.optsPreleveurs(LA, s.appareil) }
+      : { k: 'appareil', l: 'Appareil / n° de série', ph: p.appareil || '', hint: 'Liste déroulante : ajouter les appareils dans Configuration → Barboteurs et PIAFF.' },
     ...(p.compteur !== 'aucun' ? [
       { k: 'compteur', l: 'Type de compteur', t: 'select', opts: COMPTEURS.filter(c => c.v !== 'aucun'), empty: true, hint: 'Vide : ' + ((COMPTEURS.find(c => c.v === p.compteur) || {}).l || '') },
       { k: 'debit_th', l: 'Débit théorique (m³/h)', t: 'num', ph: p.debit_th ? String(p.debit_th).replace('.', ',') : 'à renseigner' },
@@ -138,7 +141,7 @@ function survEditorBind(root, survs, owner) {
     blocks.innerHTML = on.map(tid => {
       const s = (survs || []).find(x => x.type_id === tid);
       // moyen existant : sa coche (ou l'ancienne coche globale) ; moyen ajouté : coché par défaut
-      return survBlock(Object.assign({ type_id: tid }, s, { _suivi: s ? Ref.survEnSuivi(owner, s) : true }), Ref.typeOf(tid));
+      return survBlock(Object.assign({ type_id: tid }, s, { _suivi: s ? Ref.survEnSuivi(owner, s) : true }), Ref.typeOf(tid), owner.installation_id);
     }).join('');
     for (const [tid, o] of Object.entries(keep)) { const b = $(`[data-surv="${tid}"]`, blocks); if (b) for (const [k, val] of Object.entries(o)) { const i = $(`[data-k="${k}"]`, b); if (i) { if (i.type === 'checkbox') i.checked = val; else i.value = val; } } }
   };
@@ -174,7 +177,7 @@ function editEmissaire(inst, e) {
       } }]
   });
   UI.bind(m.body);
-  readSurv = survEditorBind(m.body, e.surveillances, Object.assign({ kind: 'emissaire' }, e));
+  readSurv = survEditorBind(m.body, e.surveillances, Object.assign({ kind: 'emissaire', installation_id: inst.id }, e));
 }
 
 /* ---------- Balises ---------- */
@@ -220,7 +223,7 @@ async function balPane(pane, inst) {
           await api.save('balises', Object.assign(isNew ? {} : { id: b.id }, val, { installation_id: inst.id, surveillances: readSurv() })); await Ref.load(); UI.toast('Balise enregistrée.', 'ok'); App.render();
         } }] });
     UI.bind(m.body);
-    readSurv = survEditorBind(m.body, b.surveillances, Object.assign({ kind: 'balise' }, b));
+    readSurv = survEditorBind(m.body, b.surveillances, Object.assign({ kind: 'balise', installation_id: inst.id }, b));
   };
   $$('tr.click', pane).forEach(tr => tr.onclick = ev => { const s2 = ev.target.closest('[data-suivi]'); if (s2) return App.go('suivi', { inst: inst.id, emis: s2.dataset.suivi }); edit(L[+tr.dataset.i]); });
   $('#b-new', pane).onclick = () => edit(null);

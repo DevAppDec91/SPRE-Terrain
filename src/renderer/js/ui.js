@@ -162,7 +162,7 @@ UI.pin = (titre) => new Promise(res => {
   setTimeout(() => { const t = $('#pin-x', m.body); if (t) t.focus(); }, 50);
 });
 /* Historique d'une ligne (ou d'une table) */
-UI.LIB_TABLES = { agents: 'Agents', groupes: 'Groupes', installations: 'Installations', emissaires: 'Émissaires', balises: 'Balises', types_surveillance: 'Types de surveillance', suivi: 'Suivi (F7)', requalifs: 'Requalifications (F11)', zonage: 'Zonage', params: 'Paramètres', materiels: 'Matériel de mesure', ambiance: "Contrôle d'ambiance" };
+UI.LIB_TABLES = { agents: 'Agents', groupes: 'Groupes', installations: 'Installations', emissaires: 'Émissaires', balises: 'Balises', types_surveillance: 'Types de surveillance', suivi: 'Suivi (F7)', requalifs: 'Requalifications (F11)', zonage: 'Zonage', params: 'Paramètres', materiels: 'Matériel de mesure', preleveurs: 'Barboteurs et PIAFF', ambiance: "Contrôle d'ambiance" };
 UI.histoTable = (L) => !L.length ? '<div class="empty">Aucune entrée.</div>' : `<div class="tbl-wrap" style="max-height:60vh"><table class="t"><thead><tr><th>Date</th><th>Action</th><th>Données</th><th>Opérateur</th><th>Poste</th><th>Motif</th><th>Détail</th></tr></thead><tbody>${L.map(h => {
   const keys = Object.keys(Object.assign({}, h.avant || {}, h.apres || {}));
   const det = keys.slice(0, 12).map(k => `<div class="small"><b>${esc(k)}</b> : ${h.avant && k in h.avant ? `<span class="muted">${esc(JSON.stringify(h.avant[k])).slice(0, 120)}</span> → ` : ''}${h.apres && k in h.apres ? esc(JSON.stringify(h.apres[k])).slice(0, 160) : ''}</div>`).join('') + (keys.length > 12 ? `<div class="small muted">… ${keys.length - 12} autre(s) champ(s)</div>` : '');
@@ -185,9 +185,10 @@ async function lireExcel() {
 
 /* ----- Cache du référentiel (installations, émissaires, types, agents, groupes) ----- */
 const Ref = {
-  inst: [], emis: [], balises: [], types: [], agents: [], groupes: [],
+  inst: [], emis: [], balises: [], types: [], agents: [], groupes: [], prelev: [],
   async load() {
-    const [inst, emis, types, agents, groupes, balises] = await Promise.all(['installations', 'emissaires', 'types_surveillance', 'agents', 'groupes', 'balises'].map(t => api.list(t)));
+    const [inst, emis, types, agents, groupes, balises, prelev] = await Promise.all(['installations', 'emissaires', 'types_surveillance', 'agents', 'groupes', 'balises', 'preleveurs'].map(t => api.list(t)));
+    this.prelev = prelev.sort((a, b) => String(a.numero_serie || '').localeCompare(String(b.numero_serie || ''), 'fr', { numeric: true }));
     this.balises = balises.sort((a, b) => String(a.nom || '').localeCompare(String(b.nom || ''), 'fr'));
     const byNom = (a, b) => String(a.nom || '').localeCompare(String(b.nom || ''), 'fr');
     this.inst = inst.sort(byNom); this.emis = emis.sort(byNom); this.agents = agents.sort(byNom); this.groupes = groupes.sort(byNom);
@@ -214,7 +215,29 @@ const Ref = {
     const e = this.emisOf(id); if (e) return Object.assign({ kind: 'emissaire' }, e);
     const b = this.balises.find(x => x.id === id); return b ? Object.assign({ kind: 'balise' }, b) : null;
   },
-  tableOf(c) { return c && c.kind === 'balise' ? 'balises' : 'emissaires'; }
+  tableOf(c) { return c && c.kind === 'balise' ? 'balises' : 'emissaires'; },
+  /* appareils de prélèvement (PIAFF, barboteurs) : liste tenue dans Configuration → Barboteurs et PIAFF */
+  ETATS_PRELEV: [{ v: 'service', l: 'En service' }, { v: 'stock', l: 'En stock' }, { v: 'reparation', l: 'En réparation' }, { v: 'reforme', l: 'Réformé' }],
+  preleveurs(instId, typeIds) {
+    const T = typeIds ? [].concat(typeIds) : null;
+    return this.prelev.filter(a => a.etat !== 'reforme' && (!instId || a.installation_id === instId) && (!T || T.includes(a.type_id)));
+  },
+  /* où est monté un appareil (n° de série) : émissaire / balise et surveillance */
+  affectation(ns) {
+    if (!ns) return null;
+    for (const c of this.cibles(null, false)) for (const s of c.surveillances || []) if (String(s.appareil || '').trim() === String(ns).trim()) return { cible: c, surv: s };
+    return null;
+  },
+  /* options d'une liste déroulante d'appareils (valeur = n° de série) ; la valeur actuelle est gardée si elle n'est pas dans la liste */
+  optsPreleveurs(L, cur, exclure) {
+    const etat = v => (this.ETATS_PRELEV.find(e => e.v === v) || {}).l;
+    const o = L.filter(a => a.numero_serie && a.numero_serie !== exclure).map(a => {
+      const af = this.affectation(a.numero_serie);
+      return { v: a.numero_serie, l: [a.numero_serie, a.modele, a.etat && a.etat !== 'service' ? etat(a.etat) : '', af ? 'monté sur ' + af.cible.nom : ''].filter(Boolean).join(' · ') };
+    });
+    if (cur && !o.some(x => x.v === cur)) o.unshift({ v: cur, l: cur + ' (hors liste)' });
+    return o;
+  }
 };
 /* message d'une erreur renvoyée par le processus principal, sans le préfixe technique d'Electron */
 UI.errMsg = e => String((e && e.message) || e || '').replace(/^Error invoking remote method '[^']+': (Error: )?/, '');

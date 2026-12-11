@@ -29,6 +29,8 @@ const SCHEMA = {
   params:        { cols: ['valeur'], json: ['valeur'] },
   /* matériel de mesure : type « irradiation » (LD gamma) ou « contamination » (LD alpha, LD bêta, radioélément de référence) */
   materiels:     { cols: ['designation', 'type', 'numero_serie', 'date_validite', 'ld_gamma', 'ld_alpha', 'ld_beta', 'ref_radioelement', 'commentaire', 'actif'], json: [] },
+  /* appareils de prélèvement (PIAFF, barboteurs…) d'une installation, par type de surveillance et numéro de série */
+  preleveurs:    { cols: ['installation_id', 'type_id', 'modele', 'numero_serie', 'etat', 'commentaire'], json: [] },
   /* contrôle d'ambiance : une fiche (installation, date, matériel) et ses points de mesure (lignes) */
   ambiance:      { cols: ['installation_id', 'date', 'local', 'operateur', 'materiel_irra', 'materiel_conta', 'lignes', 'commentaire',
                           'mois', 'agents', 'statut', 'valide_par', 'valide_le'], json: ['lignes', 'agents'] },
