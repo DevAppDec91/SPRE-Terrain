@@ -410,7 +410,7 @@ function brancherPlanningCommun(el, fiches, p) {
     const items = dureeInit !== null ? g.items.filter(x => x.premier) : g.items;
     let motif = null;
     const remplies = items.filter(x => ligneRemplie(x.o.row));
-    if (d !== null && remplies.length) { motif = await UI.motif('Modifier la date de lignes déjà relevées', `${UI.date(g.date)} → ${UI.date(d)} · ${remplies.map(x => x.f.ctx.type.nom).join(', ')}`); if (motif === null) return App.render(); }
+    if (d !== null && remplies.length) { motif = await UI.motif('Modifier la date de lignes déjà relevées', `${UI.date(g.date)} → ${UI.date(d)} · ${esc(remplies.map(x => x.f.ctx.type.nom).join(', '))}`); if (motif === null) return App.render(); }
     try {
       for (const x of items) await api.save('suivi', Object.assign({ id: x.o.row.id }, d !== null ? { date: d, annee: +d.slice(0, 4) } : { duree_init: dureeInit }), motif && ligneRemplie(x.o.row) ? { motif } : undefined);
       UI.toast(`Planning modifié (${items.length} surveillance${items.length > 1 ? 's' : ''}).`, 'ok');

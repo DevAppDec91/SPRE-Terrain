@@ -258,8 +258,11 @@ h('droits:set', (vis) => {
   store.save('params', { id: 'visibilite', valeur: Droits.visibilite(vis) }, { motif: 'table de visibilité modifiée' }); envoyerDroits(); return identite();
 });
 
-h('db:list', (t, o) => store.list(t, o));
-h('db:get', (t, id) => store.get(t, id));
+/* empreintes des codes PIN : jamais transmises à l'interface (remplacées par « pin_defini ») */
+const sansPin = a => { if (!a || !Object.prototype.hasOwnProperty.call(a, 'pin_hash')) return a; const r = Object.assign({}, a, { pin_defini: !!a.pin_hash }); delete r.pin_hash; return r; };
+const sansPinHisto = h => { if (h.table_nom !== 'agents') return h; for (const k of ['avant', 'apres']) if (h[k] && typeof h[k] === 'object' && 'pin_hash' in h[k]) h[k] = Object.assign({}, h[k], { pin_hash: h[k].pin_hash ? '[code défini]' : null }); return h; };
+h('db:list', (t, o) => t === 'agents' ? store.list(t, o).map(sansPin) : store.list(t, o));
+h('db:get', (t, id) => t === 'agents' ? sansPin(store.get(t, id)) : store.get(t, id));
 /* contrôle d'ambiance validé : clôturé, plus modifiable ; seul le mode administrateur peut le repasser « en cours » */
 function exigerAmbianceOuverte(t, o, suppression) {
   if (t !== 'ambiance' || !o) return;
@@ -272,10 +275,12 @@ function exigerAmbianceOuverte(t, o, suppression) {
   if (!suppression && ouverture && inst && statut !== 'valide' && store.list('ambiance').some(x => x.installation_id === inst && x.id !== o.id && x.statut !== 'valide'))
     throw new Error('Un contrôle d\'ambiance est déjà en cours pour cette installation : il doit être validé avant d\'en débuter un nouveau.');
 }
-h('db:save', (t, o, ctx) => { exigerTable(t, o); exigerAmbianceOuverte(t, o); return store.save(t, o, ctx); });
-h('db:saveMany', (t, l, ctx) => { for (const o of l || []) { exigerTable(t, o); exigerAmbianceOuverte(t, o); } return store.saveMany(t, l, ctx); });
+// le code PIN ne s'écrit que par pin:definir / pin:retirer (jamais par un enregistrement de fiche agent)
+const sansPinEcrit = (t, o) => { if (t === 'agents' && o) { o = Object.assign({}, o); delete o.pin_hash; delete o.pin_defini; } return o; };
+h('db:save', (t, o, ctx) => { o = sansPinEcrit(t, o); exigerTable(t, o); exigerAmbianceOuverte(t, o); const r = store.save(t, o, ctx); return t === 'agents' ? sansPin(r) : r; });
+h('db:saveMany', (t, l, ctx) => { l = (l || []).map(o => sansPinEcrit(t, o)); for (const o of l) { exigerTable(t, o); exigerAmbianceOuverte(t, o); } const r = store.saveMany(t, l, ctx); return t === 'agents' ? r.map(sansPin) : r; });
 h('db:remove', (t, id, ctx) => { exigerTable(t, t === 'imports' ? store.get(t, id) : null); exigerAmbianceOuverte(t, { id }, true); return store.remove(t, id, ctx); });
-h('db:historique', (o) => store.historique(o));
+h('db:historique', (o) => store.historique(o).map(sansPinHisto));
 /* code PIN des opérateurs : dérivation lente (PBKDF2), sel = identifiant de l'agent */
 const pinHash = (id, pin) => 'pbkdf2$' + crypto.pbkdf2Sync(String(pin), 'spre-terrain:' + id, 120000, 32, 'sha256').toString('hex');
 h('pin:definir', (id, pin) => {
@@ -438,6 +443,7 @@ h('pdf:save', async (name, opts = {}) => {
 });
 h('print', () => new Promise(res => win.webContents.print({ printBackground: true }, (ok) => res(ok))));
 h('db:exportCopy', async () => {
+  exiger(estAdmin(), 'exporter une copie complète de la base');
   const r = await dialog.showSaveDialog(win, { title: 'Copie de la base locale', defaultPath: path.join(app.getPath('documents'), 'spre_terrain_' + new Date().toISOString().slice(0, 10) + '.sqlite'), filters: [{ name: 'SQLite', extensions: ['sqlite'] }] });
   if (r.canceled) return null;
   fs.writeFileSync(r.filePath, store.exportBuffer()); PRODUITS.add(path.resolve(r.filePath));
@@ -544,9 +550,11 @@ function lancerScript(opts) {
   setTimeout(() => app.quit(), 300);
   return { ok: true };
 }
-h('maj:installer', () => {
+h('maj:installer', (confirmeAncienne) => {
   exigerOnglet('config', 'mettre à jour l\'application');
   if (!majPrete || !fs.existsSync(majPrete.file)) return { ok: false, msg: "Aucune mise à jour prête : la télécharger d'abord." };
+  if (!majPrete.plusRecente && confirmeAncienne !== true) return { ok: false, ancienne: true, msg: `La version ${majPrete.version} n'est pas plus récente que la version installée (${app.getVersion()}).` };
+  if (!majPrete.plusRecente) log(`Retour volontaire à la version ${majPrete.version} (installée : ${app.getVersion()}).`);
   log(`Installation de la version ${majPrete.version} (redémarrage).`);
   return lancerScript({ newAsar: majPrete.file });
 });

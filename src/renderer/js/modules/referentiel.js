@@ -53,7 +53,7 @@ function crudPage({ table, title, newLabel, cols, fields, searchText, sort, prep
 async function gererPin(a) {
   UI.modal({ title: 'Code PIN · ' + Ref.agentNom(a), body: `<p class="muted" style="margin-top:0">Le code (4 à 8 chiffres) est demandé quand cet agent est choisi comme opérateur. Il n'est jamais enregistré en clair.</p>
     <div class="form"><div class="fld"><label for="pin-a">Nouveau code</label><input id="pin-a" type="password" inputmode="numeric" data-kb="num" maxlength="8"></div><div class="fld"><label for="pin-b">Confirmation</label><input id="pin-b" type="password" inputmode="numeric" data-kb="num" maxlength="8"></div></div>`,
-    buttons: [...(a.pin_hash ? [{ label: 'Retirer le code', cls: 'danger', onClick: async () => { await api.pinRetirer(a.id); await Ref.load(); UI.toast('Code PIN retiré.'); App.render(); } }] : []), '|', { label: 'Annuler' },
+    buttons: [...(a.pin_defini ? [{ label: 'Retirer le code', cls: 'danger', onClick: async () => { await api.pinRetirer(a.id); await Ref.load(); UI.toast('Code PIN retiré.'); App.render(); } }] : []), '|', { label: 'Annuler' },
       { label: 'Enregistrer', cls: 'pri', onClick: async mm => {
         const x = $('#pin-a', mm.body).value.trim(), y = $('#pin-b', mm.body).value.trim();
         if (!/^\d{4,8}$/.test(x)) { UI.toast('4 à 8 chiffres.', 'bad'); return false; }

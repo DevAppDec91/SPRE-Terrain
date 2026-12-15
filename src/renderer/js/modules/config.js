@@ -189,7 +189,9 @@ async function cfgMaj(pane, cfg) {
       <div class="bar"><span class="muted">L'application va se fermer, remplacer son code (app.asar ; le programme .exe et vos données ne changent pas) puis redémarrer. Les modifications en attente sont d'abord envoyées sur la base réseau.</span><span class="sp"></span><button class="btn pri" id="mj-go">Installer et redémarrer</button></div>`;
     $('#mj-go', res).onclick = async () => {
       if (!await UI.confirm(`Installer la version ${esc(r.version)} et redémarrer SPRE Terrain ?`, { ok: 'Installer et redémarrer' })) return;
-      const x = await api.majInstaller(); if (!x.ok) UI.info('Installation impossible', `<p>${esc(x.msg)}</p>`); else res.innerHTML = '<ul class="alerts"><li>Installation en cours : l\'application redémarre…</li></ul>';
+      let x = await api.majInstaller();
+      if (!x.ok && x.ancienne) { if (!await UI.confirm(`${esc(x.msg)}<br>Installer quand même cette version plus ancienne ? (retour en arrière volontaire)`, { ok: 'Installer la version ancienne', title: 'Version plus ancienne' })) return; x = await api.majInstaller(true); }
+      if (!x.ok) UI.info('Installation impossible', `<p>${esc(x.msg)}</p>`); else res.innerHTML = '<ul class="alerts"><li>Installation en cours : l\'application redémarre…</li></ul>';
     };
   };
   const telecharger = async (info) => {
@@ -273,7 +275,7 @@ function editMateriel(row) {
   const m = UI.modal({ title: isNew ? 'Nouvel appareil de mesure' : 'Appareil · ' + (row.designation || ''), wide: true, body: UI.form(F, row),
     buttons: [...(isNew ? [] : [{ label: 'Historique', onClick: () => { UI.historique('materiels', row.id, row.designation || ''); return false; } },
       { label: 'Retirer', cls: 'danger', onClick: async () => {
-        const motif = await UI.motif("Retirer l'appareil", `${row.designation || ''} n° ${row.numero_serie || ''}. Les fiches existantes gardent la référence.`); if (motif === null) return false;
+        const motif = await UI.motif("Retirer l'appareil", `${esc(row.designation || '')} n° ${esc(row.numero_serie || '')}. Les fiches existantes gardent la référence.`); if (motif === null) return false;
         await api.remove('materiels', row.id, { motif }); UI.toast('Appareil retiré.'); App.render(); } }]),
       '|', { label: 'Annuler' }, { label: 'Enregistrer', cls: 'pri', onClick: async mm => {
         const val = UI.read(mm.body, F);
@@ -375,7 +377,7 @@ function editPreleveur(row, L, instId) {
   UI.modal({ title: isNew ? 'Nouvel appareil de prélèvement' : 'Appareil · ' + (row.numero_serie || ''), wide: true, body: UI.form(F, row),
     buttons: [...(isNew ? [] : [{ label: 'Historique', onClick: () => { UI.historique('preleveurs', row.id, row.numero_serie || ''); return false; } },
       { label: 'Retirer', cls: 'danger', onClick: async () => {
-        const motif = await UI.motif("Retirer l'appareil de la liste", `n° ${row.numero_serie || ''}. Les fiches existantes gardent le numéro de série.`); if (motif === null) return false;
+        const motif = await UI.motif("Retirer l'appareil de la liste", `n° ${esc(row.numero_serie || '')}. Les fiches existantes gardent le numéro de série.`); if (motif === null) return false;
         await api.remove('preleveurs', row.id, { motif }); await Ref.load(); UI.toast('Appareil retiré.'); App.render(); } }]),
       '|', { label: 'Annuler' }, { label: 'Enregistrer', cls: 'pri', onClick: async mm => {
         const val = UI.read(mm.body, F);

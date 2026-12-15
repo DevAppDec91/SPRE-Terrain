@@ -122,6 +122,10 @@ const errors = [];
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 800)); await win.waitForTimeout(700);
   console.log('affichage automatique : facteur', z1, '→', z2, 'en 1920 × 1200');
   if (!(z2 > z1 * 1.3)) throw new Error('redimensionnement automatique inopérant');
+  const pinOk = await win.evaluate(async () => { const a = (await api.list('agents'))[0]; await api.pinDefinir(a.id, '1234'); const b = await api.get('agents', a.id); return b.pin_defini === true && !('pin_hash' in b) && await api.pinVerifier(a.id, '1234') && !(await api.pinVerifier(a.id, '9999')); });
+  console.log('code PIN (empreinte non transmise) :', pinOk); if (!pinOk) throw new Error('code PIN : pin_defini / vérification');
+  const fuite = await win.evaluate(async () => (await api.list('agents')).some(a => 'pin_hash' in a) || (await api.historique({ table: 'agents' })).some(h => h.apres && typeof h.apres.pin_hash === 'string' && h.apres.pin_hash.startsWith('pbkdf2')));
+  if (fuite) throw new Error('empreinte de code PIN transmise à l\'interface');
   // double appui sur « Enregistrer » : un seul enregistrement ; une erreur est affichée et la fenêtre reste ouverte
   await win.evaluate(() => { window.__n = 0; UI.modal({ title: 'Test', body: 'x', buttons: [{ label: 'Double', cls: 'pri', onClick: () => new Promise(r => { window.__n++; setTimeout(() => r(false), 400); }) }, { label: 'Erreur', onClick: async () => { throw new Error('échec simulé'); } }] }); });
   await win.click('.modal .btn >> text=Double'); await win.click('.modal .btn >> text=Double', { force: true }); await win.waitForTimeout(600);

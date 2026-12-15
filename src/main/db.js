@@ -122,19 +122,23 @@ function upsertRaw(db, table, row) {
    permet de conserver la version écartée dans l'historique. Renvoie aussi les horodatages aberrants. */
 function merge(a, b, opts = {}) {
   let toA = 0, toB = 0; const futurs = [];
+  // comparaison sur (id, horodatage, poste) seulement : les lignes complètes (signatures, historique…) ne sont lues
+  // que pour celles à copier — la synchronisation reste rapide quand la base grossit
+  const ligne = (db, t, id) => select(db, `SELECT * FROM ${t} WHERE id = ?`, [id])[0];
   for (const t of Object.keys(SCHEMA)) {
-    const ra = new Map(select(a, `SELECT * FROM ${t}`).map(r => [r.id, r]));
-    const rb = new Map(select(b, `SELECT * FROM ${t}`).map(r => [r.id, r]));
+    const ra = new Map(select(a, `SELECT id, updated_at, origin FROM ${t}`).map(r => [r.id, r]));
+    const rb = new Map(select(b, `SELECT id, updated_at, origin FROM ${t}`).map(r => [r.id, r]));
     for (const [id, x] of ra) {
       const y = rb.get(id);
-      if (!y || x.updated_at > y.updated_at) { upsertRaw(b, t, x); toB++; }
+      if (!y || x.updated_at > y.updated_at) { upsertRaw(b, t, ligne(a, t, id)); toB++; }
     }
     for (const [id, y] of rb) {
       const x = ra.get(id);
       if (!observe(y.updated_at)) futurs.push({ table: t, id, origin: y.origin, updated_at: y.updated_at });
       if (!x || y.updated_at > x.updated_at) {
-        if (x && opts.depuis && x.updated_at > opts.depuis && x.origin !== y.origin && opts.onConflit && !SANS_HISTORIQUE.has(t)) opts.onConflit(t, x, y);
-        upsertRaw(a, t, y); toA++;
+        const yl = ligne(b, t, id);
+        if (x && opts.depuis && x.updated_at > opts.depuis && x.origin !== y.origin && opts.onConflit && !SANS_HISTORIQUE.has(t)) opts.onConflit(t, ligne(a, t, id), yl);
+        upsertRaw(a, t, yl); toA++;
       }
     }
   }

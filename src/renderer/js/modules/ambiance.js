@@ -251,13 +251,13 @@ async function ficheAmbiance(v, rec) {
     $('#f-hist', v).onclick = () => UI.historique('ambiance', rec.id, "Contrôle d'ambiance " + moisLib(rec.mois));
     const del = $('#f-del', v);
     if (del) del.onclick = async () => {
-      const motif = await UI.motif("Supprimer le contrôle d'ambiance", `${(Ref.instOf(rec.installation_id) || {}).nom || ''} · ${moisLib(rec.mois)} (${ambBilan(rec).n} point(s)).`); if (motif === null) return;
+      const motif = await UI.motif("Supprimer le contrôle d'ambiance", `${esc((Ref.instOf(rec.installation_id) || {}).nom || '')} · ${esc(moisLib(rec.mois))} (${ambBilan(rec).n} point(s)).`); if (motif === null) return;
       modifie = false; await api.remove('ambiance', rec.id, { motif }); UI.toast('Contrôle supprimé.'); App.go('ambiance', { inst: rec.installation_id }, { replace: true });
     };
   }
   const rouv = $('#f-rouv', v);
   if (rouv) rouv.onclick = async () => {
-    const motif = await UI.motif('Repasser le contrôle « en cours »', `Contrôle validé le ${UI.dateTime(f.valide_le)}${f.valide_par ? ' par ' + f.valide_par : ''}.`); if (motif === null) return;
+    const motif = await UI.motif('Repasser le contrôle « en cours »', `Contrôle validé le ${UI.dateTime(f.valide_le)}${f.valide_par ? ' par ' + esc(f.valide_par) : ''}.`); if (motif === null) return;
     try { await api.save('ambiance', { id: rec.id, statut: 'en_cours', valide_par: null, valide_le: null }, { motif }); UI.toast('Contrôle repassé en cours.', 'ok'); App.render(); } catch (e) { UI.toast(UI.errMsg(e), 'bad'); }
   };
   $('#f-xl', v).onclick = () => { if (!ro) lire(); api.writeExcel(ambNom(f) + '.xlsx', [{ name: "Contrôle d'ambiance", cols: [24, 16, 18, 12, 30, 12, 36], rows: ambLignesExport(f) }]); };

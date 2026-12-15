@@ -92,7 +92,11 @@ Fiche par installation / local / date avec les appareils utilisés, et tableau d
 - config.json enregistré de façon atomique (pas de réglages perdus sur coupure).
 - Noms de fichiers proposés (PDF, Excel) sans caractères interdits par Windows (« : », « / »…).
 - Nombres saisis avec séparateur de milliers (« 1.234,5 ») correctement lus.
-- Code PIN : comparaison sans erreur sur une empreinte de format inattendu ; l'empreinte du mot de passe administrateur n'est plus transmise à l'interface.
+- Code PIN : comparaison sans erreur sur une empreinte de format inattendu ; les empreintes des codes PIN et du mot de passe administrateur ne sont plus transmises à l'interface (ni dans l'historique), et le code ne peut plus être modifié par l'enregistrement d'une fiche agent.
+- Synchronisation plus rapide quand la base grossit : seules les lignes à copier sont lues en entier (comparaison sur l'identifiant et l'horodatage).
+- Copie complète de la base locale réservée au mode administrateur.
+- Mise à jour : une version plus ancienne que celle installée demande une confirmation de retour en arrière.
+- Noms (installations, appareils…) échappés dans les messages de confirmation.
 
 ## Nouveautés 1.16.0 (barboteurs et PIAFF)
 
