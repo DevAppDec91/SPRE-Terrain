@@ -48,7 +48,7 @@ const App = {
     $('#b-admin').onclick = () => this.basculerAdmin();
     api.on('droits', d => this.majDroits(d));
     // une écriture refusée par le processus principal (droits) : message clair plutôt qu'une erreur silencieuse
-    window.addEventListener('unhandledrejection', e => { const m = UI.errMsg(e.reason); if (/Droits insuffisants/.test(m)) { e.preventDefault(); UI.toast(m, 'bad', 6000); } });
+    window.addEventListener('unhandledrejection', e => { const m = UI.errMsg(e.reason); if (m) { e.preventDefault(); UI.toast(/Droits insuffisants/.test(m) ? m : 'Erreur : ' + m, 'bad', 6000); console.warn(e.reason); } });
     // pages en consultation seule : boutons de modification masqués, y compris dans les fenêtres ouvertes ensuite
     new MutationObserver(() => this.lectureSeule()).observe(document.body, { childList: true, subtree: true });
     // toute saisie dans la page en cours la protège d'un rafraîchissement par la synchronisation

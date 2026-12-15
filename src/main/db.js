@@ -107,9 +107,12 @@ function encodeVal(table, col, v) {
   return v;
 }
 
+/* Insertion ou mise à jour d'une ligne : seules les colonnes connues de cette version sont écrites.
+   (« INSERT OR REPLACE » effaçait les colonnes ajoutées par une version plus récente installée sur une autre tablette.) */
 function upsertRaw(db, table, row) {
   const cols = META.concat(SCHEMA[table].cols);
-  const sql = `INSERT OR REPLACE INTO ${table} (${cols.map(c => `"${c}"`).join(',')}) VALUES (${cols.map(() => '?').join(',')})`;
+  const sql = `INSERT INTO ${table} (${cols.map(c => `"${c}"`).join(',')}) VALUES (${cols.map(() => '?').join(',')})
+    ON CONFLICT(id) DO UPDATE SET ${cols.filter(c => c !== 'id').map(c => `"${c}"=excluded."${c}"`).join(',')}`;
   db.run(sql, cols.map(c => row[c] === undefined ? null : row[c]));
 }
 
@@ -186,7 +189,7 @@ class Store {
     // horloge : reprend le plus récent horodatage déjà enregistré
     for (const t of Object.keys(SCHEMA)) { const m = select(this.db, `SELECT MAX(updated_at) AS m FROM ${t}`)[0]; if (m && m.m) observe(m.m); }
     if (seed) seed(this);
-    this._writeLocal();
+    this._ecrireSur();
   }
 
   setMeta(k, v) { this.db.run('INSERT OR REPLACE INTO meta_local (k,v) VALUES (?,?)', [k, String(v)]); }
@@ -238,7 +241,7 @@ class Store {
     if (opts.table) { where.push('table_nom = ?'); params.push(opts.table); }
     if (opts.ligne) { where.push('ligne_id = ?'); params.push(opts.ligne); }
     if (opts.action) { where.push('action = ?'); params.push(opts.action); }
-    const sql = `SELECT * FROM historique${where.length ? ' WHERE ' + where.join(' AND ') : ''} ORDER BY updated_at DESC LIMIT ${Math.min(2000, +opts.limite || 500)}`;
+    const sql = `SELECT * FROM historique${where.length ? ' WHERE ' + where.join(' AND ') : ''} ORDER BY updated_at DESC LIMIT ${Math.max(1, Math.min(2000, Math.floor(+opts.limite) || 500))}`;
     return select(this.db, sql, params).map(r => decode('historique', r));
   }
   saveMany(table, list, ctx) { return list.map(o => this.save(table, o, ctx)); }
@@ -261,7 +264,7 @@ class Store {
     this.status.pending = true;
     this.setMeta('pending', '1');
     clearTimeout(this._saveTimer);
-    this._saveTimer = setTimeout(() => this._writeLocal(), 250);
+    this._saveTimer = setTimeout(() => this._ecrireSur(), 250);
     if (this.status.reachable) { clearTimeout(this._syncTimer); this._syncTimer = setTimeout(() => this.sync('modification'), 1500); }
     this._emit();
   }
@@ -272,7 +275,20 @@ class Store {
     fs.renameSync(tmp, this.localPath);
     lectureSeule(this.localPath);
   }
-  flush() { clearTimeout(this._saveTimer); if (this.db) this._writeLocal(); }
+  /* écriture différée : un fichier momentanément bloqué (antivirus, sauvegarde, indexation) ne fait pas planter l'application ;
+     l'écriture est retentée (les données restent en mémoire et la base reste marquée « à enregistrer ») */
+  _ecrireSur(essai = 0) {
+    try { this._writeLocal(); this._echecEcriture = 0; }
+    catch (e) {
+      this._echecEcriture = (this._echecEcriture || 0) + 1;
+      if (essai === 0) this.log('Enregistrement de la base locale retardé : ' + e.message);
+      clearTimeout(this._saveTimer); this._saveTimer = setTimeout(() => this._ecrireSur(essai + 1), Math.min(30000, 1000 * (essai + 1)));
+    }
+  }
+  flush() {
+    clearTimeout(this._saveTimer); if (!this.db) return;
+    for (let i = 0; i < 5; i++) { try { this._writeLocal(); return; } catch (e) { if (i === 4) this.log('Base locale non enregistrée à la fermeture : ' + e.message); const t = Date.now() + 200; while (Date.now() < t) { /* attente courte */ } } }
+  }
   _emit() { this.status.netPath = this.netPath; this.onStatus(Object.assign({}, this.status)); }
 
   setNetPath(p) { this.netPath = (p || '').trim(); this.status.reachable = false; this.status.mode = 'local'; this._emit(); return this.check(); }
@@ -396,12 +412,19 @@ async function acquireLock(lock, who) {
       return true;
     } catch (e) {
       if (e.code !== 'EEXIST') throw e;
+      // verrou abandonné (poste éteint pendant une synchronisation) : âge mesuré avec l'horloge du serveur de fichiers,
+      // pour qu'une tablette dont l'heure est décalée ne supprime pas le verrou d'une synchronisation en cours
       const st = await fsp.stat(lock).catch(() => null);
-      if (st && Date.now() - st.mtimeMs > 120000) { await fsp.unlink(lock).catch(() => {}); continue; } // verrou abandonné
+      if (st && (await heureServeur(lock, who)) - st.mtimeMs > 120000) { await fsp.unlink(lock).catch(() => {}); continue; }
       await new Promise(r => setTimeout(r, 500));
     }
   }
   return false;
+}
+async function heureServeur(lock, who) {
+  const probe = lock + '.heure-' + String(who).replace(/[^\w-]/g, '');
+  try { await withTimeout(fsp.writeFile(probe, ''), 5000); const st = await fsp.stat(probe); await fsp.unlink(probe).catch(() => {}); return st.mtimeMs; }
+  catch (e) { return Date.now(); }
 }
 /* Fichiers de base en LECTURE SEULE (attribut Windows) : ni un autre logiciel ni une manipulation dans l'Explorateur
    ne peuvent les modifier ou les écraser par erreur. L'application lève l'attribut le temps de son propre

@@ -5,6 +5,7 @@ if (!app.requestSingleInstanceLock()) { app.exit(0); process.exit(0); }
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const crypto = require('crypto');
 const Droits = require('../shared/droits');
 const { pathToFileURL } = require('url');
 const { Store, uuid } = require('./db');
@@ -58,7 +59,13 @@ if (!CONFIG.deviceId) CONFIG.deviceId = 'T-' + uuid().slice(0, 8);
 /* 1.13.0 : taille d'affichage automatique par défaut (les postes restés sur 100 % y passent une fois) */
 if (!CONFIG.zoomMigre) { if (CONFIG.zoom === undefined || +CONFIG.zoom === 1) CONFIG.zoom = 'auto'; CONFIG.zoomMigre = 1; }
 if (!CONFIG.wifiSsidMigre) { if (!CONFIG.wifiSsid || CONFIG.wifiSsid === 'einstein') CONFIG.wifiSsid = SSID_DEFAUT; CONFIG.wifiSsidMigre = 1; }
-function saveConfig() { fs.writeFileSync(CONFIG_FILE, JSON.stringify(CONFIG, null, 2)); }
+/* écriture atomique : une coupure pendant l'enregistrement ne laisse pas un config.json vide (réglages perdus) */
+function saveConfig() {
+  try { const tmp = CONFIG_FILE + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(CONFIG, null, 2)); fs.renameSync(tmp, CONFIG_FILE); }
+  catch (e) { try { fs.writeFileSync(CONFIG_FILE, JSON.stringify(CONFIG, null, 2)); } catch (e2) { /* journal pas encore prêt */ } }
+}
+/* nom de fichier proposé à l'enregistrement : sans caractères interdits par Windows ni chemin */
+const nomFichier = n => String(n || 'fichier').replace(/[\\/:*?"<>|\x00-\x1f]+/g, '_').replace(/[. ]+$/, '').slice(0, 150) || 'fichier';
 saveConfig();
 
 /* ---------- Journal ---------- */
@@ -270,7 +277,6 @@ h('db:saveMany', (t, l, ctx) => { for (const o of l || []) { exigerTable(t, o); 
 h('db:remove', (t, id, ctx) => { exigerTable(t, t === 'imports' ? store.get(t, id) : null); exigerAmbianceOuverte(t, { id }, true); return store.remove(t, id, ctx); });
 h('db:historique', (o) => store.historique(o));
 /* code PIN des opérateurs : dérivation lente (PBKDF2), sel = identifiant de l'agent */
-const crypto = require('crypto');
 const pinHash = (id, pin) => 'pbkdf2$' + crypto.pbkdf2Sync(String(pin), 'spre-terrain:' + id, 120000, 32, 'sha256').toString('hex');
 h('pin:definir', (id, pin) => {
   exigerOnglet('config', 'modifier un agent');
@@ -281,11 +287,12 @@ h('pin:retirer', (id) => {
   exigerOnglet('config', 'modifier un agent'); store.save('agents', { id, pin_hash: null }, { motif: 'code PIN retiré' }); return true; });
 h('pin:verifier', (id, pin) => {
   const a = store.get('agents', id); if (!a) return false;
-  const ok = !a.pin_hash || crypto.timingSafeEqual(Buffer.from(a.pin_hash), Buffer.from(pinHash(id, pin)));
+  const att = Buffer.from(pinHash(id, pin)), enr = Buffer.from(String(a.pin_hash || ''));
+  const ok = !a.pin_hash || (enr.length === att.length && crypto.timingSafeEqual(enr, att));
   if (!ok) log(`Code PIN erroné pour ${a.nom} ${a.prenom}.`);
   return ok;
 });
-h('param:get', (k, d) => store.getParam(k, d));
+h('param:get', (k, d) => /^admin/.test(String(k)) ? d : store.getParam(k, d));   // empreinte du mot de passe administrateur : jamais transmise à l'interface
 h('param:set', (k, v) => {
   const o = Droits.ongletsParam(String(k));
   exiger(o ? o.some(x => Droits.niveau(matriceDroits(), profilCourant(), x) >= 2) : estAdmin(), 'modifier le paramètre « ' + k + ' »');
@@ -304,7 +311,8 @@ h('config:set', async (patch, pin) => {
   if (patch.operateur) {
     const a = store.get('agents', patch.operateur);
     if (!a) throw new Error('agent inconnu');
-    if (a.pin_hash && !crypto.timingSafeEqual(Buffer.from(a.pin_hash), Buffer.from(pinHash(a.id, pin || '')))) throw new Error('code PIN incorrect');
+    const att = Buffer.from(pinHash(a.id, pin || '')), enr = Buffer.from(String(a.pin_hash || ''));
+    if (a.pin_hash && !(enr.length === att.length && crypto.timingSafeEqual(enr, att))) throw new Error('code PIN incorrect');
     log(`Opérateur : ${String(a.nom).toUpperCase()} ${a.prenom}.`);
   }
   Object.assign(CONFIG, patch); saveConfig();
@@ -342,7 +350,7 @@ h('dialog:openDir', async (opts = {}) => {
   return r.canceled ? null : r.filePaths[0];
 });
 h('dialog:saveFile', async (opts = {}) => {
-  const r = await dialog.showSaveDialog(win, { title: opts.title, defaultPath: opts.defaultPath ? path.join(CONFIG.pdfDir || app.getPath('documents'), opts.defaultPath) : undefined, filters: opts.filters });
+  const r = await dialog.showSaveDialog(win, { title: opts.title, defaultPath: opts.defaultPath ? path.join(CONFIG.pdfDir || app.getPath('documents'), nomFichier(path.basename(String(opts.defaultPath)))) : undefined, filters: opts.filters });
   return r.canceled ? null : r.filePath;
 });
 
@@ -364,7 +372,7 @@ h('excel:read', async () => {
   return x;
 });
 h('excel:write', async (defaultName, sheets) => {
-  const r = await dialog.showSaveDialog(win, { title: 'Exporter en Excel', defaultPath: path.join(app.getPath('documents'), path.basename(String(defaultName))), filters: [{ name: 'Excel', extensions: ['xlsx'] }] });
+  const r = await dialog.showSaveDialog(win, { title: 'Exporter en Excel', defaultPath: path.join(app.getPath('documents'), nomFichier(defaultName)), filters: [{ name: 'Excel', extensions: ['xlsx'] }] });
   if (r.canceled) return null;
   await excelIsole({ op: 'write', file: r.filePath, sheets });
   PRODUITS.add(path.resolve(r.filePath));
@@ -419,7 +427,7 @@ h('shell:open', (p) => {
   return shell.openPath(f);
 });
 h('pdf:save', async (name, opts = {}) => {
-  const r = await dialog.showSaveDialog(win, { title: 'Enregistrer en PDF', defaultPath: path.join(CONFIG.pdfDir || app.getPath('documents'), name), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+  const r = await dialog.showSaveDialog(win, { title: 'Enregistrer en PDF', defaultPath: path.join(CONFIG.pdfDir || app.getPath('documents'), nomFichier(name)), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
   if (r.canceled) return null;
   const buf = await win.webContents.printToPDF({ pageSize: 'A4', landscape: !!opts.landscape, printBackground: true, margins: { marginType: 'custom', top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 } });
   fs.writeFileSync(r.filePath, buf); PRODUITS.add(path.resolve(r.filePath));
@@ -578,7 +586,7 @@ app.on('before-quit', async (e) => {
   e.preventDefault(); quitting = true;
   wifi.stop(); clearInterval(checkTimer); clearInterval(syncTimer);
   try { store.flush(); if (store.status.reachable && store.status.pending) await Promise.race([store.sync('fermeture'), new Promise(r => setTimeout(r, 8000))]); } catch (err) {}
-  store.flush();
+  try { store.flush(); } catch (err) { /* l'application se ferme quand même */ }
   app.exit(0);
 });
 app.on('window-all-closed', () => app.quit());

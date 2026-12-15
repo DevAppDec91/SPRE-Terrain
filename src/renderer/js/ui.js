@@ -30,7 +30,16 @@ const UI = {
     buttons.forEach(b => {
       if (b === '|') { const s = document.createElement('span'); s.className = 'sp'; mf.appendChild(s); return; }
       const e = document.createElement('button'); e.className = 'btn ' + (b.cls || ''); e.textContent = b.label;
-      e.onclick = async () => { if (b.onClick) { const r = await b.onClick(api); if (r === false) return; } api.close(); };
+      // un seul traitement à la fois (double appui sur une tablette = double enregistrement) ; une erreur est affichée et la fenêtre reste ouverte
+      e.onclick = async () => {
+        if (e.disabled) return;
+        if (b.onClick) {
+          e.disabled = true; let r;
+          try { r = await b.onClick(api); } catch (err) { UI.toast(UI.errMsg(err), 'bad', 6000); r = false; } finally { e.disabled = false; }
+          if (r === false) return;
+        }
+        api.close();
+      };
       mf.appendChild(e);
     });
     if (!buttons.length) mf.remove();

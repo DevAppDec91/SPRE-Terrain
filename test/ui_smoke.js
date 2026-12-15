@@ -122,6 +122,13 @@ const errors = [];
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 800)); await win.waitForTimeout(700);
   console.log('affichage automatique : facteur', z1, '→', z2, 'en 1920 × 1200');
   if (!(z2 > z1 * 1.3)) throw new Error('redimensionnement automatique inopérant');
+  // double appui sur « Enregistrer » : un seul enregistrement ; une erreur est affichée et la fenêtre reste ouverte
+  await win.evaluate(() => { window.__n = 0; UI.modal({ title: 'Test', body: 'x', buttons: [{ label: 'Double', cls: 'pri', onClick: () => new Promise(r => { window.__n++; setTimeout(() => r(false), 400); }) }, { label: 'Erreur', onClick: async () => { throw new Error('échec simulé'); } }] }); });
+  await win.click('.modal .btn >> text=Double'); await win.click('.modal .btn >> text=Double', { force: true }); await win.waitForTimeout(600);
+  await win.click('.modal .btn >> text=Erreur'); await win.waitForTimeout(300);
+  const dbl = await win.evaluate(() => ({ n: window.__n, ouverte: !!document.querySelector('.modal'), toast: [...document.querySelectorAll('.toast')].some(t => /échec simulé/.test(t.textContent)) }));
+  console.log('double appui :', JSON.stringify(dbl)); if (dbl.n !== 1 || !dbl.ouverte || !dbl.toast) throw new Error('protection double appui / affichage des erreurs inopérant');
+  await win.click('.modal [data-x]');
   // tous les onglets s'adaptent à la largeur de l'écran : pas de débordement horizontal de la page
   const retour = await win.evaluate(() => Object.assign({}, App.cur.params));
   for (const [w, h] of [[1024, 700], [1920, 1080]]) {

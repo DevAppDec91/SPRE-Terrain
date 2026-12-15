@@ -83,6 +83,17 @@ Electron est figé (45.6.0) parce que la mise à jour intégrée ne remplace que
 
 Fiche par installation / local / date avec les appareils utilisés, et tableau de 7 colonnes : repère, mesure, zonage RP, zone attenante, critère de conformité, conformité, observation. Critère choisi d'après le repère : **RG** (irradiation) ZNd < 0,5 · ZS < 2,5 · ZCV < 7,5 · ZCJ < 2000 µSv/h ; **F, M** (contamination) alpha < 0,04 · bêta/gamma < 0,4 Bq/cm². Conformité = mesure strictement inférieure au critère (« <LD » ou « <x » acceptés). Import / export Excel des 7 colonnes, PDF. **Matériel de mesure** (Configuration → Matériel) : désignation, type (irradiation / contamination), n° de série, date de validité, LD gamma, ou LD alpha, LD bêta et radioélément de référence (Co60, Cs137, Am241, Pu239, Sr90).
 
+## Nouveautés 1.16.1 (audit du code)
+
+- Fenêtres de saisie : un double appui sur « Enregistrer » n'enregistre plus deux fois ; une erreur est affichée et la fenêtre reste ouverte.
+- Toute erreur non prévue est affichée (elle passait inaperçue sauf pour les droits).
+- Base locale : un fichier momentanément bloqué (antivirus, sauvegarde) ne fait plus planter l'application, l'enregistrement est retenté ; la fermeture aboutit toujours.
+- Synchronisation : le verrou de la base réseau est jugé abandonné d'après l'heure du serveur (une tablette à l'heure décalée ne peut plus supprimer le verrou d'une synchronisation en cours) ; les colonnes ajoutées par une version plus récente ne sont plus effacées par une tablette restée sur une version antérieure.
+- config.json enregistré de façon atomique (pas de réglages perdus sur coupure).
+- Noms de fichiers proposés (PDF, Excel) sans caractères interdits par Windows (« : », « / »…).
+- Nombres saisis avec séparateur de milliers (« 1.234,5 ») correctement lus.
+- Code PIN : comparaison sans erreur sur une empreinte de format inattendu ; l'empreinte du mot de passe administrateur n'est plus transmise à l'interface.
+
 ## Nouveautés 1.16.0 (barboteurs et PIAFF)
 
 - Configuration → **Barboteurs et PIAFF** : liste des appareils de prélèvement de chaque installation (surveillance, modèle, numéro de série, état, émissaire où il est monté), création / mise à jour une par une ou par import / export Excel.

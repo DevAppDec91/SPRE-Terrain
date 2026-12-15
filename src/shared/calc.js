@@ -10,7 +10,9 @@
 
   function num(v) {
     if (v === null || v === undefined || v === '') return null;
-    const x = typeof v === 'number' ? v : parseFloat(String(v).replace(/\s/g, '').replace(',', '.'));
+    let s = String(v).replace(/[\s\u00a0\u202f]/g, '');
+    if (typeof v !== 'number' && s.includes(',') && s.includes('.')) s = s.replace(/\./g, '');   // « 1.234,5 » (séparateur de milliers)
+    const x = typeof v === 'number' ? v : parseFloat(s.replace(',', '.'));
     return isFinite(x) ? x : null;
   }
   function dateMs(s) {

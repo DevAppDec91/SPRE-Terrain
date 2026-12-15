@@ -287,5 +287,14 @@ Il existe 1 interface sur le système :
     const manquantes = cites.filter(x => !fs.existsSync(path.join(__dirname, '..', 'src', 'aide', 'pages', x + '.html')));
     ok(cites.length >= 10 && !manquantes.length, 'aide contextuelle : toutes les pages visées existent' + (manquantes.length ? ' — ' + manquantes.join(', ') : ''));
   }
+  // audit 1.16.1 : nombres saisis avec séparateur de milliers
+  { const C = require('../src/shared/calc.js'); ok(C.num('1.234,5') === 1234.5 && C.num('1 234,5') === 1234.5 && C.num('12,5') === 12.5 && C.num('3.5') === 3.5, 'nombres : séparateurs de milliers et virgule décimale'); }
+  // audit 1.16.1 : une colonne inconnue de cette version (ajoutée par une version plus récente) n'est pas effacée à la synchronisation
+  { const D = require('../src/main/db.js'); const SQLx = await D.initSql(); const a = new SQLx.Database(), b = new SQLx.Database(); D.ensureSchema(a); D.ensureSchema(b);
+    b.run('ALTER TABLE agents ADD COLUMN "colonne_future" TEXT');
+    b.run(`INSERT INTO agents (id, updated_at, deleted, nom, colonne_future) VALUES ('ag1', '2026-01-01T00:00:00.000Z', 0, 'Ancien', 'à garder')`);
+    a.run(`INSERT INTO agents (id, updated_at, deleted, nom) VALUES ('ag1', '2026-06-01T00:00:00.000Z', 0, 'Nouveau')`);
+    D.merge(a, b); const r = D.select(b, "SELECT nom, colonne_future FROM agents WHERE id='ag1'")[0];
+    ok(r.nom === 'Nouveau' && r.colonne_future === 'à garder', 'synchronisation : colonnes d\'une version plus récente conservées'); }
   console.log(`✓ ${n} vérifications réussies`);
 })().catch(e => { console.error(e); process.exit(1); });
