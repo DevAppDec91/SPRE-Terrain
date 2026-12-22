@@ -11,7 +11,7 @@ const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
 
-const REPO = 'decmike91/suivi-tache';
+const REPO = 'DevAppDec91/SPRE-Terrain';   // dépôt des releases (depuis 1.16.2 ; auparavant decmike91/suivi-tache)
 /* Clé publique de signature des mises à jour (Ed25519). La clé privée correspondante n'est jamais dans le dépôt :
    elle est conservée par le SPRE et fournie à GitHub Actions par le secret SPRE_SIGN_KEY. */
 const CLE_PUBLIQUE = `-----BEGIN PUBLIC KEY-----

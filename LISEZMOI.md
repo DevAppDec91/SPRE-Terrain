@@ -4,7 +4,7 @@ Application Electron portable pour tablette tactile Windows : suivi des émissai
 
 ## Installation sur la tablette
 
-SPRE Terrain est compilé et publié comme Mes Tâches : par GitHub Actions sur une machine Windows, dans le dépôt https://github.com/decmike91/suivi-tache (dossier `spre-terrain/`). Les versions se téléchargent dans les **Releases** dont le nom commence par « SPRE Terrain » (tag `spre-vX.Y.Z`).
+SPRE Terrain est compilé et publié comme Mes Tâches : par GitHub Actions sur une machine Windows, dans le dépôt https://github.com/DevAppDec91/SPRE-Terrain. Les versions se téléchargent dans les **Releases** dont le nom commence par « SPRE Terrain » (tag `spre-vX.Y.Z`).
 
 1. Téléchargez `SPRE_Terrain-<version>-windows-x64.zip` depuis la release.
 2. Décompressez-le dans un dossier, par exemple `C:\Outils\SPRE_Terrain`. Aucun droit administrateur n'est nécessaire.
@@ -82,6 +82,10 @@ Electron est figé (45.6.0) parce que la mise à jour intégrée ne remplace que
 ## Contrôle d'ambiance (1.9.0)
 
 Fiche par installation / local / date avec les appareils utilisés, et tableau de 7 colonnes : repère, mesure, zonage RP, zone attenante, critère de conformité, conformité, observation. Critère choisi d'après le repère : **RG** (irradiation) ZNd < 0,5 · ZS < 2,5 · ZCV < 7,5 · ZCJ < 2000 µSv/h ; **F, M** (contamination) alpha < 0,04 · bêta/gamma < 0,4 Bq/cm². Conformité = mesure strictement inférieure au critère (« <LD » ou « <x » acceptés). Import / export Excel des 7 colonnes, PDF. **Matériel de mesure** (Configuration → Matériel) : désignation, type (irradiation / contamination), n° de série, date de validité, LD gamma, ou LD alpha, LD bêta et radioélément de référence (Co60, Cs137, Am241, Pu239, Sr90).
+
+## Nouveautés 1.16.2
+
+- La recherche de mise à jour par GitHub utilise le nouveau dépôt **DevAppDec91/SPRE-Terrain**. Les tablettes en 1.16.1 ou avant cherchent encore dans l'ancien dépôt : elles se mettent à jour une fois par **Dossier réseau** ou **Installer depuis un fichier zip…**, puis normalement par GitHub.
 
 ## Nouveautés 1.16.1 (audit du code)
 

@@ -1,7 +1,7 @@
 {
   "name": "spre-terrain",
   "productName": "SPRE Terrain",
-  "version": "1.16.1",
+  "version": "1.16.2",
   "description": "Application tablette SPRE : suivi émissaires, requalification barboteurs, zonage, stratégie de mesure, outils radioprotection",
   "main": "src/main/main.js",
   "author": {
@@ -74,7 +74,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/decmike91/suivi-tache.git",
+    "url": "https://github.com/DevAppDec91/SPRE-Terrain.git",
     "directory": "spre-terrain"
   },
   "spre": {
