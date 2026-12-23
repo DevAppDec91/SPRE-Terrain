@@ -1,0 +1,6 @@
+# Statistiques de langage GitHub : les outils HTML intégrés (R&R, radioprotection, stratégie)
+# et les pages d'aide ne sont pas le code de l'application Electron.
+src/renderer/embed/** linguist-vendored
+src/aide/** linguist-documentation
+test/fixtures/** linguist-vendored
+*.chm binary
